@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"kaizen/usecase"
+	"hackathon-backend/usecase"
 )
 
 type UserSearchController struct {

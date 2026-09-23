@@ -2,7 +2,7 @@ package usecase
 
 import (
 	"errors"
-	"kaizen/model"
+	"hackathon-backend/model"
 	"strings"
 )
 

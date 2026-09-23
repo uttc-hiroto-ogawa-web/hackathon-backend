@@ -11,9 +11,9 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/joho/godotenv"
 
-	"kaizen/controller"
-	"kaizen/dao"
-	"kaizen/usecase"
+	"hackathon-backend/controller"
+	"hackathon-backend/dao"
+	"hackathon-backend/usecase"
 )
 
 func main() {

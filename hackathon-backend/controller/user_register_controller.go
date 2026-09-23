@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"kaizen/model"
-	"kaizen/usecase"
+	"hackathon-backend/model"
+	"hackathon-backend/usecase"
 )
 
 type UserRegisterController struct {

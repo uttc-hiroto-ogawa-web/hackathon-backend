@@ -3,7 +3,7 @@ package dao
 import (
 	"database/sql"
 	"fmt"
-	"kaizen/model"
+	"hackathon-backend/model"
 	"log"
 	"os"
 

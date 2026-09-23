@@ -1,7 +1,7 @@
 package usecase
 
 import (
-	"kaizen/model"
+	"hackathon-backend/model"
 	"testing"
 )
 

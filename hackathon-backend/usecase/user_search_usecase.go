@@ -1,6 +1,6 @@
 package usecase
 
-import "kaizen/model"
+import "hackathon-backend/model"
 
 type UserSearchDAO interface {
 	FindByName(name string) (*model.User, error)
