@@ -17,21 +17,16 @@ type UserDAO struct {
 func InitDB() *sql.DB {
 	// 環境変数からDB接続情報を取得
 	mysqlUser := os.Getenv("MYSQL_USER")
-	mysqlUserPwd := os.Getenv("MYSQL_PASSWORD")
+	mysqlPwd := os.Getenv("MYSQL_PASSWORD")
+	mysqlHost := os.Getenv("MYSQL_HOST")
 	mysqlDatabase := os.Getenv("MYSQL_DATABASE")
 
-	if mysqlUser == "" || mysqlUserPwd == "" || mysqlDatabase == "" {
+	if mysqlUser == "" || mysqlPwd == "" || mysqlHost == "" || mysqlDatabase == "" {
 		log.Fatal("fail: database environment variables are not set")
 	}
 
-	dsn := fmt.Sprintf(
-		"%s:%s@tcp(db:3306)/%s",
-		mysqlUser,
-		mysqlUserPwd,
-		mysqlDatabase,
-	)
-
-	db, err := sql.Open("mysql", dsn)
+	connStr := fmt.Sprintf("%s:%s@%s/%s", mysqlUser, mysqlPwd, mysqlHost, mysqlDatabase)
+	db, err := sql.Open("mysql", connStr)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -45,7 +40,7 @@ func InitDB() *sql.DB {
 	return db
 }
 
-//daoを生成
+// daoを生成
 func NewUserDAO(db *sql.DB) *UserDAO {
 	return &UserDAO{
 		db: db,
