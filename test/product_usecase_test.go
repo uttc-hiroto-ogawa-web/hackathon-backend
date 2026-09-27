@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"flea-market-app/backend/dao"
-	"flea-market-app/backend/model"
-	"flea-market-app/backend/usecase"
+	"hackathon-backend/dao"
+	"hackathon-backend/model"
+	"hackathon-backend/usecase"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

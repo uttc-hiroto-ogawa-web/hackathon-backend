@@ -3,12 +3,12 @@ package router
 import (
 	"net/http"
 
-	"flea-market-app/backend/ai"
-	"flea-market-app/backend/config"
-	"flea-market-app/backend/controller"
-	"flea-market-app/backend/dao"
-	"flea-market-app/backend/middleware"
-	"flea-market-app/backend/usecase"
+	"hackathon-backend/ai"
+	"hackathon-backend/config"
+	"hackathon-backend/controller"
+	"hackathon-backend/dao"
+	"hackathon-backend/middleware"
+	"hackathon-backend/usecase"
 
 	firebaseauth "firebase.google.com/go/v4/auth"
 	"github.com/gin-gonic/gin"

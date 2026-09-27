@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"flea-market-app/backend/ai"
+	"hackathon-backend/ai"
 )
 
 // AIUsecase はGemini API連携によるAI付加価値機能をまとめる。

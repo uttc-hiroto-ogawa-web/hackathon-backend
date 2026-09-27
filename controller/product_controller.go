@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"strconv"
 
-	"flea-market-app/backend/dao"
-	"flea-market-app/backend/middleware"
-	"flea-market-app/backend/model"
-	"flea-market-app/backend/usecase"
+	"hackathon-backend/dao"
+	"hackathon-backend/middleware"
+	"hackathon-backend/model"
+	"hackathon-backend/usecase"
 
 	"github.com/gin-gonic/gin"
 )

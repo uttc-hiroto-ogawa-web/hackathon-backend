@@ -1,7 +1,7 @@
 package dao
 
 import (
-	"flea-market-app/backend/model"
+	"hackathon-backend/model"
 
 	"gorm.io/gorm"
 )

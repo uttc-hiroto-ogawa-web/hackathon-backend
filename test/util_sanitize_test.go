@@ -3,7 +3,7 @@ package test
 import (
 	"testing"
 
-	"flea-market-app/backend/util"
+	"hackathon-backend/util"
 
 	"github.com/stretchr/testify/assert"
 )

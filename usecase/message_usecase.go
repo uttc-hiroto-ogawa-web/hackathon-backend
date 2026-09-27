@@ -4,9 +4,9 @@ import (
 	"errors"
 	"strings"
 
-	"flea-market-app/backend/dao"
-	"flea-market-app/backend/model"
-	"flea-market-app/backend/util"
+	"hackathon-backend/dao"
+	"hackathon-backend/model"
+	"hackathon-backend/util"
 )
 
 type MessageUsecase interface {

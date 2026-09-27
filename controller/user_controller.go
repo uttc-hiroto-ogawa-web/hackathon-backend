@@ -3,8 +3,8 @@ package controller
 import (
 	"net/http"
 
-	"flea-market-app/backend/middleware"
-	"flea-market-app/backend/usecase"
+	"hackathon-backend/middleware"
+	"hackathon-backend/usecase"
 
 	firebaseauth "firebase.google.com/go/v4/auth"
 	"github.com/gin-gonic/gin"

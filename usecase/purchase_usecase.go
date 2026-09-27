@@ -4,8 +4,8 @@ import (
 	"errors"
 	"time"
 
-	"flea-market-app/backend/dao"
-	"flea-market-app/backend/model"
+	"hackathon-backend/dao"
+	"hackathon-backend/model"
 
 	"gorm.io/gorm"
 )

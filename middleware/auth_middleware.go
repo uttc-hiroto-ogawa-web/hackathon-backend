@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"flea-market-app/backend/dao"
+	"hackathon-backend/dao"
 
 	firebaseauth "firebase.google.com/go/v4/auth"
 	"github.com/gin-gonic/gin"

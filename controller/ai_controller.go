@@ -4,7 +4,7 @@ import (
 	"io"
 	"net/http"
 
-	"flea-market-app/backend/usecase"
+	"hackathon-backend/usecase"
 
 	"github.com/gin-gonic/gin"
 )

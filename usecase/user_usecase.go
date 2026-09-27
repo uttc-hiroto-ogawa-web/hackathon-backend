@@ -3,8 +3,8 @@ package usecase
 import (
 	"errors"
 
-	"flea-market-app/backend/dao"
-	"flea-market-app/backend/model"
+	"hackathon-backend/dao"
+	"hackathon-backend/model"
 )
 
 type UserUsecase interface {

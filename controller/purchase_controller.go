@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"flea-market-app/backend/middleware"
-	"flea-market-app/backend/usecase"
+	"hackathon-backend/middleware"
+	"hackathon-backend/usecase"
 
 	"github.com/gin-gonic/gin"
 )

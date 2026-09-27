@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"flea-market-app/backend/model"
+	"hackathon-backend/model"
 
 	"gorm.io/gorm"
 )
