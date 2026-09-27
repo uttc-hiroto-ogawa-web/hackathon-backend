@@ -13,17 +13,14 @@ import (
 
 // Config はアプリケーション全体で使う設定値をまとめた構造体。
 type Config struct {
-	Port     string
-	GinMode  string
+	Port    string
+	GinMode string
 
 	AllowedOrigins []string
 
-	DBHost       string
-	DBPort       string
 	DBUser       string
 	DBPassword   string
 	DBName       string
-	DBSSLMode    string
 	DBSocketPath string
 
 	FirebaseCredentialsPath string
@@ -35,7 +32,7 @@ type Config struct {
 	GeminiLocation  string
 	GeminiModel     string
 
-	CSRFSecret                string
+	CSRFSecret               string
 	SessionInactivityTimeout time.Duration
 }
 
@@ -57,12 +54,9 @@ func Load() *Config {
 
 		AllowedOrigins: splitAndTrim(getEnv("ALLOWED_ORIGINS", "http://localhost:5173")),
 
-		DBHost:       getEnv("DB_HOST", "127.0.0.1"),
-		DBPort:       getEnv("DB_PORT", "5432"),
 		DBUser:       getEnv("DB_USER", "postgres"),
 		DBPassword:   getEnv("DB_PASSWORD", ""),
 		DBName:       getEnv("DB_NAME", "flea_market"),
-		DBSSLMode:    getEnv("DB_SSLMODE", "disable"),
 		DBSocketPath: getEnv("DB_SOCKET_PATH", ""),
 
 		FirebaseCredentialsPath: getEnv("FIREBASE_CREDENTIALS_PATH", ""),
