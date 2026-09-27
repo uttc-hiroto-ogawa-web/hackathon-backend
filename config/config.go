@@ -18,9 +18,10 @@ type Config struct {
 
 	AllowedOrigins []string
 
-	DBHost     string
 	DBUser     string
 	DBPassword string
+	DBHost     string
+	DBPort     string
 	DBName     string
 
 	FirebaseCredentialsPath string
@@ -54,9 +55,10 @@ func Load() *Config {
 
 		AllowedOrigins: splitAndTrim(getEnv("ALLOWED_ORIGINS", "")),
 
-		DBHost:     getEnv("DB_HOST", ""),
 		DBUser:     getEnv("DB_USER", "postgres"),
 		DBPassword: getEnv("DB_PASSWORD", ""),
+		DBHost:     getEnv("DB_HOST", ""),
+		DBPort:     getEnv("DB_HOST", "3306"),
 		DBName:     getEnv("DB_NAME", "flea_market"),
 
 		FirebaseCredentialsPath: getEnv("FIREBASE_CREDENTIALS_PATH", ""),
@@ -77,8 +79,12 @@ func Load() *Config {
 // CloudRun + Cloud SQL Unixソケット接続にも対応する。
 func (c *Config) DSN() string {
 	return fmt.Sprintf(
-		"host=%s user=%s password=%s dbname=%s sslmode=disable",
-		c.DBHost, c.DBUser, c.DBPassword, c.DBName,
+		"%s:%s@tcp(%s:%s)/%s",
+		c.DBUser,
+		c.DBPassword,
+		c.DBHost,
+		c.DBPort,
+		c.DBName,
 	)
 }
 
