@@ -16,6 +16,7 @@ import (
 	"hackathon-backend/usecase"
 )
 
+
 func main() {
 	// .envを読み込む
 	if err := godotenv.Load(); err != nil {
