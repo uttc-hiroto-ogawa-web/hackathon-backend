@@ -1,82 +1,81 @@
+// Command server はフリマアプリのバックエンドAPIサーバーのエントリーポイント。
+// レイヤードアーキテクチャ: controller -> usecase -> dao -> model の順に依存する。
 package main
 
 import (
-	"database/sql"
+	"context"
 	"log"
-	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
 
-	_ "github.com/go-sql-driver/mysql"
-	"github.com/joho/godotenv"
-	_"github.com/gin-gonic/gin"
+	"flea-market-app/backend/config"
+	"flea-market-app/backend/model"
+	"flea-market-app/backend/router"
 
-	"hackathon-backend/controller"
-	"hackathon-backend/dao"
-	"hackathon-backend/usecase"
+	firebase "firebase.google.com/go/v4"
+	firebaseauth "firebase.google.com/go/v4/auth"
+	"google.golang.org/api/option"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 func main() {
-	// .envを読み込む
-	if err := godotenv.Load(); err != nil {
-		log.Fatal("fail: .env file could not be loaded")
+	cfg := config.Load()
+
+	db := connectDatabase(cfg)
+	if err := autoMigrate(db); err != nil {
+		log.Fatalf("failed to auto-migrate database: %v", err)
 	}
-	// DBへの接続
-	db := dao.InitDB()
 
-	// SIGTERM / SIGINTを受け取ったときにDBを閉じる
-	closeDBWithSysCall(db)
+	authClient := initFirebaseAuth(cfg)
 
-	// DAOを生成
-	userDAO := dao.NewUserDAO(db)
+	engine := router.NewRouter(cfg, db, authClient)
 
-	// Usecaseを生成
-	userSearchUsecase := usecase.NewUserSearchUsecase(userDAO)
-	userRegisterUsecase := usecase.NewUserRegisterUsecase(userDAO)
-
-	// Controllerを生成
-	userSearchController := controller.NewUserSearchController(userSearchUsecase)
-	userRegisterController := controller.NewUserRegisterController(userRegisterUsecase)
-
-	// URLとControllerを紐付ける
-	http.HandleFunc("/user", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			userSearchController.Handle(w, r)
-			return
-		}
-
-		if r.Method == http.MethodPost {
-			userRegisterController.Handle(w, r)
-			return
-		}
-
-		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-	})
-
-	log.Println("Listening...")
-
-	if err := http.ListenAndServe(":8080", nil); err != nil {
-		log.Fatal(err)
+	log.Printf("starting server on port %s (mode=%s)", cfg.Port, cfg.GinMode)
+	if err := engine.Run("0.0.0.0:" + cfg.Port); err != nil {
+		log.Fatalf("server stopped: %v", err)
 	}
 }
 
-// Ctrl+CでHTTPサーバー停止時にDBをクローズする
-func closeDBWithSysCall(db *sql.DB) {
-	sig := make(chan os.Signal, 1)
+func connectDatabase(cfg *config.Config) *gorm.DB {
+	db, err := gorm.Open(postgres.Open(cfg.DSN()), &gorm.Config{})
+	if err != nil {
+		log.Fatalf("failed to connect to database: %v", err)
+	}
+	return db
+}
 
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+// autoMigrate はGORMのAutoMigrateでスキーマを最新化する。
+// 本番運用ではdao/init.sqlをベースにしたマイグレーションツールとの併用を推奨するが、
+// ハッカソン用途としてはAutoMigrateで開発速度を優先する。
+func autoMigrate(db *gorm.DB) error {
+	return db.AutoMigrate(
+		&model.User{},
+		&model.Product{},
+		&model.Purchase{},
+		&model.Message{},
+		&model.Like{},
+	)
+}
 
-	go func() {
-		s := <-sig
-		log.Printf("received syscall, %v\n", s)
+func initFirebaseAuth(cfg *config.Config) *firebaseauth.Client {
+	ctx := context.Background()
 
-		if err := db.Close(); err != nil {
-			log.Printf("fail: db.Close(), %v\n", err)
-			os.Exit(1)
-		}
+	var app *firebase.App
+	var err error
 
-		log.Println("success: db.Close()")
-		os.Exit(0)
-	}()
+	if cfg.FirebaseCredentialsPath != "" {
+		opt := option.WithCredentialsFile(cfg.FirebaseCredentialsPath)
+		app, err = firebase.NewApp(ctx, &firebase.Config{ProjectID: cfg.FirebaseProjectID}, opt)
+	} else {
+		// GOOGLE_APPLICATION_CREDENTIALS環境変数やCloud Runのデフォルト認証情報を利用する。
+		app, err = firebase.NewApp(ctx, &firebase.Config{ProjectID: cfg.FirebaseProjectID})
+	}
+	if err != nil {
+		log.Fatalf("failed to initialize firebase app: %v", err)
+	}
+
+	authClient, err := app.Auth(ctx)
+	if err != nil {
+		log.Fatalf("failed to initialize firebase auth client: %v", err)
+	}
+	return authClient
 }
