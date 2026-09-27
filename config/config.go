@@ -18,10 +18,10 @@ type Config struct {
 
 	AllowedOrigins []string
 
-	DBUser       string
-	DBPassword   string
-	DBName       string
-	DBSocketPath string
+	DBHost     string
+	DBUser     string
+	DBPassword string
+	DBName     string
 
 	FirebaseCredentialsPath string
 	FirebaseProjectID       string
@@ -54,10 +54,10 @@ func Load() *Config {
 
 		AllowedOrigins: splitAndTrim(getEnv("ALLOWED_ORIGINS", "http://localhost:3000")),
 
-		DBUser:       getEnv("DB_USER", "postgres"),
-		DBPassword:   getEnv("DB_PASSWORD", ""),
-		DBName:       getEnv("DB_NAME", "flea_market"),
-		DBSocketPath: getEnv("DB_SOCKET_PATH", ""),
+		DBHost:     getEnv("DB_HOST", ""),
+		DBUser:     getEnv("DB_USER", "postgres"),
+		DBPassword: getEnv("DB_PASSWORD", ""),
+		DBName:     getEnv("DB_NAME", "flea_market"),
 
 		FirebaseCredentialsPath: getEnv("FIREBASE_CREDENTIALS_PATH", ""),
 		FirebaseProjectID:       getEnv("FIREBASE_PROJECT_ID", ""),
@@ -78,7 +78,7 @@ func Load() *Config {
 func (c *Config) DSN() string {
 	return fmt.Sprintf(
 		"host=%s user=%s password=%s dbname=%s sslmode=disable",
-		c.DBSocketPath, c.DBUser, c.DBPassword, c.DBName,
+		c.DBHost, c.DBUser, c.DBPassword, c.DBName,
 	)
 }
 
