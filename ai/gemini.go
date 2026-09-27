@@ -1,6 +1,10 @@
 // Package ai はGoogle Gemini API (Gemini Enterprise Agent Platform / 旧Vertex AI)
 // との連携をカプセル化する。usecase層はこのパッケージのインターフェースのみに依存し、
 // 具体的なHTTP通信の詳細を知らなくてよいようにする(レイヤードアーキテクチャの原則)。
+//
+// 認証にはAPIキーではなくApplication Default Credentials (ADC) を用いる。
+// ローカル開発では `gcloud auth application-default login`、
+// Cloud Run上ではサービスアカウントに紐づく実行環境の認証情報が自動的に使われる。
 package ai
 
 import (
@@ -12,28 +16,47 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"golang.org/x/oauth2/google"
 )
 
-const generativeLanguageBaseURL = "https://generativelanguage.googleapis.com/v1beta/models"
+// cloudPlatformScope はVertex AI (aiplatform.googleapis.com) 呼び出しに必要なOAuthスコープ。
+const cloudPlatformScope = "https://www.googleapis.com/auth/cloud-platform"
 
-// GeminiClient はGemini APIへのアクセスを提供する。
+// GeminiClient はGemini Enterprise Agent Platform(Vertex AI)へのアクセスを提供する。
 type GeminiClient struct {
-	apiKey     string
+	projectID  string
+	location   string
 	model      string
 	httpClient *http.Client
 }
 
-func NewGeminiClient(apiKey, model string) *GeminiClient {
+// NewGeminiClient はADCを用いて認証済みのhttp.Clientを作成し、GeminiClientを返す。
+// ADCの解決(認証情報ファイルの探索や環境判定)はネットワーク・ファイルI/Oを伴うため、
+// アプリ起動時に一度だけ呼び出す想定(呼び出し側=main.go)。
+func NewGeminiClient(ctx context.Context, projectID, location, model string) (*GeminiClient, error) {
+	if projectID == "" {
+		return nil, fmt.Errorf("gemini: GCP project ID is required")
+	}
+	if location == "" {
+		location = "us-central1"
+	}
 	if model == "" {
-		model = "gemini-1.5-flash"
+		model = "gemini-2.5-flash-lite"
 	}
+
+	httpClient, err := google.DefaultClient(ctx, cloudPlatformScope)
+	if err != nil {
+		return nil, fmt.Errorf("gemini: failed to build ADC-authenticated client: %w", err)
+	}
+	httpClient.Timeout = 30 * time.Second
+
 	return &GeminiClient{
-		apiKey: apiKey,
-		model:  model,
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
-	}
+		projectID:  projectID,
+		location:   location,
+		model:      model,
+		httpClient: httpClient,
+	}, nil
 }
 
 type geminiPart struct {
@@ -101,17 +124,20 @@ func (c *GeminiClient) GenerateFromImageAndText(ctx context.Context, prompt stri
 	return c.send(ctx, reqBody)
 }
 
+// send はVertex AI(Gemini Enterprise Agent Platform)のgenerateContentエンドポイントへPOSTする。
+// 認証はhttpClientに組み込まれたADCトークンソースが自動的にAuthorizationヘッダを付与するため、
+// APIキーをURLやヘッダに含める必要はない。
 func (c *GeminiClient) send(ctx context.Context, reqBody generateContentRequest) (string, error) {
-	if c.apiKey == "" {
-		return "", fmt.Errorf("gemini: API key is not configured")
-	}
-
 	payload, err := json.Marshal(reqBody)
 	if err != nil {
 		return "", fmt.Errorf("gemini: failed to marshal request: %w", err)
 	}
 
-	url := fmt.Sprintf("%s/%s:generateContent?key=%s", generativeLanguageBaseURL, c.model, c.apiKey)
+	url := fmt.Sprintf(
+		"https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/publishers/google/models/%s:generateContent",
+		c.location, c.projectID, c.location, c.model,
+	)
+
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("gemini: failed to build request: %w", err)

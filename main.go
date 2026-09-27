@@ -6,6 +6,7 @@ import (
 	"context"
 	"log"
 
+	"hackathon-backend/ai"
 	"hackathon-backend/config"
 	"hackathon-backend/model"
 	"hackathon-backend/router"
@@ -13,7 +14,7 @@ import (
 	firebase "firebase.google.com/go/v4"
 	firebaseauth "firebase.google.com/go/v4/auth"
 	"google.golang.org/api/option"
-	"gorm.io/driver/postgres"
+	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
 
@@ -26,8 +27,9 @@ func main() {
 	}
 
 	authClient := initFirebaseAuth(cfg)
+	geminiClient := initGeminiClient(cfg)
 
-	engine := router.NewRouter(cfg, db, authClient)
+	engine := router.NewRouter(cfg, db, authClient, geminiClient)
 
 	log.Printf("starting server on port %s (mode=%s)", cfg.Port, cfg.GinMode)
 	if err := engine.Run("0.0.0.0:" + cfg.Port); err != nil {
@@ -36,7 +38,7 @@ func main() {
 }
 
 func connectDatabase(cfg *config.Config) *gorm.DB {
-	db, err := gorm.Open(postgres.Open(cfg.DSN()), &gorm.Config{})
+	db, err := gorm.Open(mysql.Open(cfg.DSN()), &gorm.Config{})
 	if err != nil {
 		log.Fatalf("failed to connect to database: %v", err)
 	}
@@ -78,4 +80,17 @@ func initFirebaseAuth(cfg *config.Config) *firebaseauth.Client {
 		log.Fatalf("failed to initialize firebase auth client: %v", err)
 	}
 	return authClient
+}
+
+// initGeminiClient はGemini Enterprise Agent Platform(Vertex AI)向けのクライアントを
+// ADC(Application Default Credentials)で初期化する。
+// ADCの解決は起動時に一度だけ行い、失敗した場合は起動自体を止める(フェイルファスト)。
+func initGeminiClient(cfg *config.Config) *ai.GeminiClient {
+	ctx := context.Background()
+
+	client, err := ai.NewGeminiClient(ctx, cfg.GeminiProjectID, cfg.GeminiLocation, cfg.GeminiModel)
+	if err != nil {
+		log.Fatalf("failed to initialize gemini client (ADC): %v", err)
+	}
+	return client
 }

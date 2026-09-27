@@ -17,7 +17,8 @@ import (
 
 // NewRouter はレイヤードアーキテクチャの各層(DAO -> Usecase -> Controller)を組み立て、
 // Ginのルーティングを設定して *gin.Engine を返す。
-func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client) *gin.Engine {
+// geminiClient はADC認証込みで起動時(main.go)に初期化済みのものを受け取る。
+func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client, geminiClient *ai.GeminiClient) *gin.Engine {
 	gin.SetMode(cfg.GinMode)
 	engine := gin.New()
 	engine.Use(gin.Logger(), gin.Recovery())
@@ -33,9 +34,6 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client)
 	purchaseDAO := dao.NewPurchaseDAO(db)
 	messageDAO := dao.NewMessageDAO(db)
 	likeDAO := dao.NewLikeDAO(db)
-
-	// ---- AI(Gemini)クライアント ----
-	geminiClient := ai.NewGeminiClient(cfg.GeminiAPIKey, cfg.GeminiModel)
 
 	// ---- Usecase層 ----
 	aiUsecase := usecase.NewAIUsecase(geminiClient)
