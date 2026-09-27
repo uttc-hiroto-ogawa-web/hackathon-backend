@@ -76,15 +76,9 @@ func Load() *Config {
 // DSN はGORM(postgres driver)用の接続文字列を返す。
 // CloudRun + Cloud SQL Unixソケット接続にも対応する。
 func (c *Config) DSN() string {
-	if c.DBSocketPath != "" {
-		return fmt.Sprintf(
-			"host=%s user=%s password=%s dbname=%s sslmode=disable",
-			c.DBSocketPath, c.DBUser, c.DBPassword, c.DBName,
-		)
-	}
 	return fmt.Sprintf(
-		"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		c.DBHost, c.DBPort, c.DBUser, c.DBPassword, c.DBName, c.DBSSLMode,
+		"host=%s user=%s password=%s dbname=%s sslmode=disable",
+		c.DBSocketPath, c.DBUser, c.DBPassword, c.DBName,
 	)
 }
 
