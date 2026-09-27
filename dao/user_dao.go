@@ -1,89 +1,72 @@
 package dao
 
 import (
-	"database/sql"
-	"fmt"
-	"hackathon-backend/model"
-	"log"
-	"os"
+	"errors"
+	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	"hackathon-backend/model"
+
+	"gorm.io/gorm"
 )
 
-type UserDAO struct {
-	db *sql.DB
+// UserDAO はusersテーブルへのアクセスを抽象化する。
+// GORMのプレースホルダ付きクエリを使うため、SQLインジェクションの心配はない。
+type UserDAO interface {
+	Create(user *model.User) error
+	FindByFirebaseUID(uid string) (*model.User, error)
+	FindByID(id uint) (*model.User, error)
+	Update(user *model.User) error
+	UpdateLastLogin(id uint) error
+	UpdateLastActive(id uint) error
 }
 
-func InitDB() *sql.DB {
-	// 環境変数からDB接続情報を取得
-	mysqlUser := os.Getenv("MYSQL_USER")
-	mysqlPwd := os.Getenv("MYSQL_PASSWORD")
-	mysqlHost := os.Getenv("MYSQL_HOST")
-	mysqlDatabase := os.Getenv("MYSQL_DATABASE")
-
-	if mysqlUser == "" || mysqlPwd == "" || mysqlHost == "" || mysqlDatabase == "" {
-		log.Fatal("fail: database environment variables are not set")
-	}
-
-	connStr := fmt.Sprintf("%s:%s@%s/%s", mysqlUser, mysqlPwd, mysqlHost, mysqlDatabase)
-	db, err := sql.Open("mysql", connStr)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	if err := db.Ping(); err != nil {
-		log.Fatal(err)
-	}
-
-	log.Println("DB connected")
-
-	return db
+type userDAO struct {
+	db *gorm.DB
 }
 
-// daoを生成
-func NewUserDAO(db *sql.DB) *UserDAO {
-	return &UserDAO{
-		db: db,
-	}
+func NewUserDAO(db *gorm.DB) UserDAO {
+	return &userDAO{db: db}
 }
 
-// ユーザーを名前から検索する
-func (dao *UserDAO) FindByName(name string) (*model.User, error) {
-	user := &model.User{}
+func (d *userDAO) Create(user *model.User) error {
+	return d.db.Create(user).Error
+}
 
-	err := dao.db.QueryRow(
-		"SELECT id, name, age FROM users WHERE name = ?",
-		name,
-	).Scan(
-		&user.ID,
-		&user.Name,
-		&user.Age,
-	)
-
+func (d *userDAO) FindByFirebaseUID(uid string) (*model.User, error) {
+	var user model.User
+	err := d.db.Where("firebase_uid = ?", uid).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-
-	return user, nil
+	return &user, nil
 }
 
-// ユーザーを登録する
-func (dao *UserDAO) Create(user *model.User) error {
-	result, err := dao.db.Exec(
-		"INSERT INTO users (name, age) VALUES (?, ?)",
-		user.Name,
-		user.Age,
-	)
-	if err != nil {
-		return err
+func (d *userDAO) FindByID(id uint) (*model.User, error) {
+	var user model.User
+	err := d.db.First(&user, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
 	}
-
-	id, err := result.LastInsertId()
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return &user, nil
+}
 
-	user.ID = int(id)
+func (d *userDAO) Update(user *model.User) error {
+	return d.db.Save(user).Error
+}
 
-	return nil
+func (d *userDAO) UpdateLastLogin(id uint) error {
+	now := time.Now()
+	return d.db.Model(&model.User{}).Where("id = ?", id).
+		Updates(map[string]interface{}{"last_login_at": now, "last_active_at": now}).Error
+}
+
+func (d *userDAO) UpdateLastActive(id uint) error {
+	return d.db.Model(&model.User{}).Where("id = ?", id).
+		Update("last_active_at", time.Now()).Error
 }

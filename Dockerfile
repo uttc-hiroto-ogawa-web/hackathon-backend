@@ -1,32 +1,27 @@
-# <<Build stage>>
-FROM golang:1.27 AS builder
+# ---- Build stage ----
+FROM golang:1.22-alpine AS builder
 
 WORKDIR /app
 
-# 依存関係を先にコピー
+# 依存関係を先にコピーしてレイヤーキャッシュを効かせる
 COPY go.mod go.sum ./
 RUN go mod download
 
-# ソースコードをコピー
 COPY . .
 
-# Goアプリケーションをビルド
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -o server .
+# Cloud Run(linux/amd64)向けに静的リンクでビルド
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /app/server .
 
+# ---- Run stage ----
+FROM alpine:3.19
 
-# <<Run stage>>
-FROM debian:bookworm-slim
+RUN apk add --no-cache ca-certificates
 
 WORKDIR /app
-
-# ビルドしたバイナリをコピー
 COPY --from=builder /app/server .
 
-# Cloud Run が使用するポート
+# Cloud Runは$PORT環境変数でリッスンポートを指定する(デフォルト8080)
 ENV PORT=8080
-
 EXPOSE 8080
 
-# アプリケーション起動
-CMD ["./server"]
+ENTRYPOINT ["/app/server"]
