@@ -6,9 +6,9 @@ import (
 	"context"
 	"log"
 
-	"flea-market-app/backend/config"
-	"flea-market-app/backend/model"
-	"flea-market-app/backend/router"
+	"hackathon-backend/config"
+	"hackathon-backend/model"
+	"hackathon-backend/router"
 
 	firebase "firebase.google.com/go/v4"
 	firebaseauth "firebase.google.com/go/v4/auth"
