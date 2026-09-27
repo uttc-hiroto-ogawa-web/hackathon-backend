@@ -29,8 +29,11 @@ type Config struct {
 	FirebaseCredentialsPath string
 	FirebaseProjectID       string
 
-	GeminiAPIKey string
-	GeminiModel  string
+	// GeminiProjectID / GeminiLocation はGemini Enterprise Agent Platform(Vertex AI)呼び出し先。
+	// 認証はAPIキーではなくADC(Application Default Credentials)を用いるため、キーは保持しない。
+	GeminiProjectID string
+	GeminiLocation  string
+	GeminiModel     string
 
 	CSRFSecret                string
 	SessionInactivityTimeout time.Duration
@@ -65,8 +68,9 @@ func Load() *Config {
 		FirebaseCredentialsPath: getEnv("FIREBASE_CREDENTIALS_PATH", ""),
 		FirebaseProjectID:       getEnv("FIREBASE_PROJECT_ID", ""),
 
-		GeminiAPIKey: getEnv("GEMINI_API_KEY", ""),
-		GeminiModel:  getEnv("GEMINI_MODEL", "gemini-1.5-flash"),
+		GeminiProjectID: getEnv("GEMINI_PROJECT_ID", ""),
+		GeminiLocation:  getEnv("GEMINI_LOCATION", "us-central1"),
+		GeminiModel:     getEnv("GEMINI_MODEL", "gemini-2.5-flash-lite"),
 
 		CSRFSecret:               getEnv("CSRF_SECRET", "insecure-dev-secret-change-me"),
 		SessionInactivityTimeout: time.Duration(timeoutMinutes) * time.Minute,
