@@ -1,84 +1,146 @@
 -- ============================================================
--- 次世代フリマアプリ DBスキーマ (PostgreSQL / Cloud SQL)
--- GORMのAutoMigrateでも生成されるが、Cloud SQL上で手動適用する場合や
--- インデックス設計を明示的にレビューするためにも用意している。
+-- 次世代フリマアプリ DBスキーマ
+-- MySQL / Cloud SQL
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS users (
-    id              BIGSERIAL PRIMARY KEY,
-    firebase_uid    VARCHAR(128) NOT NULL UNIQUE,
-    email           VARCHAR(255) NOT NULL UNIQUE,
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    firebase_uid    VARCHAR(128) NOT NULL,
+    email           VARCHAR(255) NOT NULL,
     name            VARCHAR(100) NOT NULL,
     avatar_url      VARCHAR(512),
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_login_at   TIMESTAMPTZ,
-    last_active_at  TIMESTAMPTZ
-);
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+                    ON UPDATE CURRENT_TIMESTAMP(6),
+    last_login_at   DATETIME(6),
+    last_active_at  DATETIME(6),
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_users_firebase_uid (firebase_uid),
+    UNIQUE KEY uq_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 
 CREATE TABLE IF NOT EXISTS products (
-    id              BIGSERIAL PRIMARY KEY,
-    seller_id       BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    seller_id       BIGINT UNSIGNED NOT NULL,
     title           VARCHAR(200) NOT NULL,
     description     TEXT,
-    price           INTEGER NOT NULL CHECK (price >= 0),
+    price           INT NOT NULL,
     category        VARCHAR(50),
-    condition       VARCHAR(50),
+    `condition`     VARCHAR(50),
     image_url       VARCHAR(512),
     status          VARCHAR(20) NOT NULL DEFAULT 'on_sale',
-    is_flagged      BOOLEAN NOT NULL DEFAULT false,
-    like_count      INTEGER NOT NULL DEFAULT 0,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+    is_flagged      BOOLEAN NOT NULL DEFAULT FALSE,
+    like_count      INT NOT NULL DEFAULT 0,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+                    ON UPDATE CURRENT_TIMESTAMP(6),
 
--- 一覧取得・検索のパフォーマンス向上のためのインデックス
-CREATE INDEX IF NOT EXISTS idx_products_seller_id   ON products (seller_id);
-CREATE INDEX IF NOT EXISTS idx_products_category    ON products (category);
-CREATE INDEX IF NOT EXISTS idx_products_status      ON products (status);
-CREATE INDEX IF NOT EXISTS idx_products_is_flagged  ON products (is_flagged);
-CREATE INDEX IF NOT EXISTS idx_products_created_at  ON products (created_at DESC);
--- カテゴリ×ステータスの複合検索(一覧画面の主要クエリ)を高速化
-CREATE INDEX IF NOT EXISTS idx_products_status_category ON products (status, category);
--- キーワード検索(LIKE '%...%')向けのtrigramインデックス (pg_trgm拡張が必要)
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE INDEX IF NOT EXISTS idx_products_title_trgm ON products USING gin (title gin_trgm_ops);
+    PRIMARY KEY (id),
+    CONSTRAINT fk_products_seller
+        FOREIGN KEY (seller_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    INDEX idx_products_seller_id (seller_id),
+    INDEX idx_products_category (category),
+    INDEX idx_products_status (status),
+    INDEX idx_products_is_flagged (is_flagged),
+    INDEX idx_products_created_at (created_at),
+    INDEX idx_products_status_category (status, category),
+
+    CONSTRAINT chk_products_price CHECK (price >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 
 CREATE TABLE IF NOT EXISTS purchases (
-    id                  BIGSERIAL PRIMARY KEY,
-    product_id          BIGINT NOT NULL UNIQUE REFERENCES products(id) ON DELETE CASCADE,
-    buyer_id            BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    product_id          BIGINT UNSIGNED NOT NULL,
+    buyer_id            BIGINT UNSIGNED NOT NULL,
     status              VARCHAR(20) NOT NULL DEFAULT 'completed',
     shipping_address    VARCHAR(512),
-    purchased_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+    purchased_at        DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    created_at          DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at          DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+                        ON UPDATE CURRENT_TIMESTAMP(6),
 
-CREATE INDEX IF NOT EXISTS idx_purchases_buyer_id ON purchases (buyer_id);
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_purchases_product_id (product_id),
+
+    CONSTRAINT fk_purchases_product
+        FOREIGN KEY (product_id)
+        REFERENCES products(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_purchases_buyer
+        FOREIGN KEY (buyer_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    INDEX idx_purchases_buyer_id (buyer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 
 CREATE TABLE IF NOT EXISTS messages (
-    id              BIGSERIAL PRIMARY KEY,
-    product_id      BIGINT REFERENCES products(id) ON DELETE SET NULL,
-    sender_id       BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    receiver_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    product_id      BIGINT UNSIGNED,
+    sender_id       BIGINT UNSIGNED NOT NULL,
+    receiver_id     BIGINT UNSIGNED NOT NULL,
     content         TEXT NOT NULL,
-    is_read         BOOLEAN NOT NULL DEFAULT false,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+    is_read         BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 
-CREATE INDEX IF NOT EXISTS idx_messages_sender_id   ON messages (sender_id);
-CREATE INDEX IF NOT EXISTS idx_messages_receiver_id ON messages (receiver_id);
-CREATE INDEX IF NOT EXISTS idx_messages_created_at  ON messages (created_at);
--- 会話履歴取得(2者間のやりとり)を高速化する複合インデックス
-CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages (sender_id, receiver_id, created_at);
+    PRIMARY KEY (id),
+
+    CONSTRAINT fk_messages_product
+        FOREIGN KEY (product_id)
+        REFERENCES products(id)
+        ON DELETE SET NULL,
+
+    CONSTRAINT fk_messages_sender
+        FOREIGN KEY (sender_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_messages_receiver
+        FOREIGN KEY (receiver_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    INDEX idx_messages_sender_id (sender_id),
+    INDEX idx_messages_receiver_id (receiver_id),
+    INDEX idx_messages_created_at (created_at),
+    INDEX idx_messages_conversation (
+        sender_id,
+        receiver_id,
+        created_at
+    )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 
 CREATE TABLE IF NOT EXISTS likes (
-    id              BIGSERIAL PRIMARY KEY,
-    user_id         BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    product_id      BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (user_id, product_id)
-);
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id         BIGINT UNSIGNED NOT NULL,
+    product_id      BIGINT UNSIGNED NOT NULL,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 
-CREATE INDEX IF NOT EXISTS idx_likes_product_id ON likes (product_id);
+    PRIMARY KEY (id),
+
+    UNIQUE KEY uq_likes_user_product (
+        user_id,
+        product_id
+    ),
+
+    CONSTRAINT fk_likes_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_likes_product
+        FOREIGN KEY (product_id)
+        REFERENCES products(id)
+        ON DELETE CASCADE,
+
+    INDEX idx_likes_product_id (product_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

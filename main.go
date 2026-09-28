@@ -26,6 +26,7 @@ func main() {
 		log.Fatalf("failed to auto-migrate database: %v", err)
 	}
 
+	
 	authClient := initFirebaseAuth(cfg)
 	geminiClient := initGeminiClient(cfg)
 
