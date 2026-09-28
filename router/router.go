@@ -1,7 +1,6 @@
 package router
 
 import (
-	"log"
 	"net/http"
 
 	"hackathon-backend/ai"
@@ -20,11 +19,6 @@ import (
 // Ginのルーティングを設定して *gin.Engine を返す。
 // geminiClient はADC認証込みで起動時(main.go)に初期化済みのものを受け取る。
 func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client, geminiClient *ai.GeminiClient) *gin.Engine {
-	//DB初期化
-	if err := dao.RunInitDB(db); err != nil {
-		log.Fatal(err)
-	}
-
 	//setUp
 	gin.SetMode(cfg.GinMode)
 	engine := gin.New()
