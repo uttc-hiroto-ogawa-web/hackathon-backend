@@ -2,6 +2,7 @@
 // レイヤードアーキテクチャ: controller -> usecase -> dao -> model の順に依存する。
 package main
 
+
 import (
 	"context"
 	"log"
