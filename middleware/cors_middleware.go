@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"time"
+	
+	"hackathon-backend/config"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
