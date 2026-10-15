@@ -59,7 +59,6 @@ func Load() *Config {
 		DBSocketPath: getEnv("DB_SOCKET_PATH", ""),
 		DBName:       getEnv("DB_NAME", "hackathon"),
 
-		FirebaseCredentialsPath: getEnv("FIREBASE_CREDENTIALS_PATH", ""),
 		FirebaseProjectID:       getEnv("FIREBASE_PROJECT_ID", ""),
 
 		GeminiProjectID: getEnv("GEMINI_PROJECT_ID", ""),
