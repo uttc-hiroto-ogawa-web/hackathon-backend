@@ -59,7 +59,7 @@ func Load() *Config {
 		DBSocketPath: getEnv("DB_SOCKET_PATH", ""),
 		DBName:       getEnv("DB_NAME", "hackathon"),
 
-		FirebaseProjectID:       getEnv("FIREBASE_PROJECT_ID", ""),
+		FirebaseProjectID: getEnv("FIREBASE_PROJECT_ID", ""),
 
 		GeminiProjectID: getEnv("GEMINI_PROJECT_ID", ""),
 		GeminiLocation:  getEnv("GEMINI_LOCATION", "us-central1"),
@@ -72,8 +72,7 @@ func Load() *Config {
 	return cfg
 }
 
-// DSN はGORM(postgres driver)用の接続文字列を返す。
-// CloudRun + Cloud SQL Unixソケット接続にも対応する。
+// DSN は接続文字列を返す。
 func (c *Config) DSN() string {
 	return fmt.Sprintf(
 		"%s:%s@unix(%s)/%s",
