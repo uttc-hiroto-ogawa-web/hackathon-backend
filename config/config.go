@@ -16,7 +16,7 @@ type Config struct {
 	Port    string
 	GinMode string
 
-	AllowedOrigins []string
+	AllowOrigins []string
 
 	DBUser       string
 	DBPassword   string
@@ -52,7 +52,7 @@ func Load() *Config {
 		Port:    getEnv("PORT", "8080"),
 		GinMode: getEnv("GIN_MODE", "debug"),
 
-		AllowedOrigins: splitAndTrim(getEnv("ALLOWED_ORIGINS", "")),
+		AllowOrigins: splitAndTrim(getEnv("ALLOW_ORIGINS", "")),
 
 		DBUser:       getEnv("DB_USER", "postgres"),
 		DBPassword:   getEnv("DB_PASSWORD", ""),

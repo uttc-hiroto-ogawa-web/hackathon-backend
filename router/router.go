@@ -27,7 +27,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 
 	// ---- グローバルミドルウェア ----
 	engine.Use(middleware.SecurityHeadersMiddleware())
-	engine.Use(middleware.CORSMiddleware(cfg.AllowedOrigins))
+	engine.Use(middleware.CORSMiddleware(cfg.AllowOrigins))
 	engine.Use(middleware.CSRFMiddleware(cfg.CSRFSecret))
 
 	// ---- DAO層 ----

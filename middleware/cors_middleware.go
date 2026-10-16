@@ -10,9 +10,9 @@ import (
 // CORSMiddleware はVercelにデプロイされたフロントエンドからのクロスオリジンリクエストを許可する。
 // 認証情報(Authorization ヘッダ / Cookie)を伴うリクエストに対応するため AllowCredentials を有効にし、
 // AllowOrigins は環境変数で明示的に許可されたオリジンのみに限定する(ワイルドカード禁止 = CSRF対策の一部)。
-func CORSMiddleware(allowedOrigins []string) gin.HandlerFunc {
+func CORSMiddleware(allowOrigins []string) gin.HandlerFunc {
 	return cors.New(cors.Config{
-		AllowOrigins:     allowedOrigins,
+		AllowOrigins:     allowOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-CSRF-Token"},
 		ExposeHeaders:    []string{"Content-Length"},
