@@ -7,13 +7,13 @@ steps:
       - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:$COMMIT_SHA
       - .
 
-  # 2.Artifact Registryに push
+  # 2.ArtifactRegistryに push
   - name: gcr.io/cloud-builders/docker
     args:
       - push
       - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:$COMMIT_SHA
 
-  # 3.Cloud Runにデプロイ
+  # 3.CloudRunにデプロイ
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     entrypoint: gcloud
     args:
