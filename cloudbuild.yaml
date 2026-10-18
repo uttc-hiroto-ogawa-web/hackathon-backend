@@ -1,19 +1,19 @@
 steps:
-  # 1.Dockerイメージをビルド
+  # 0.Dockerイメージをビルド
   - name: gcr.io/cloud-builders/docker
     args:
       - build
       - -t
-      - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:2444e5ee1c963b930d0c6ff529a4e0752fc74923
+      - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:$COMMIT_SHA
       - .
 
-  # 2.ArtifactRegistryにpush
+  # 1.ArtifactRegistryにpush
   - name: gcr.io/cloud-builders/docker
     args:
       - push
-      - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:2444e5ee1c963b930d0c6ff529a4e0752fc74923
+      - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:$COMMIT_SHA
 
-  # 3.CloudRunにデプロイ
+  # 2.CloudRunにデプロイ
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     entrypoint: gcloud
     args:
@@ -21,7 +21,7 @@ steps:
       - deploy
       - hackathon-backend
       - --image
-      - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:2444e5ee1c963b930d0c6ff529a4e0752fc74923
+      - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:$COMMIT_SHA
       - --region
       - us-central1
       - --platform
@@ -29,7 +29,7 @@ steps:
       - --quiet
 
 images:
-  - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:2444e5ee1c963b930d0c6ff529a4e0752fc74923
+  - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:$COMMIT_SHA
 
 options:
   logging: CLOUD_LOGGING_ONLY
