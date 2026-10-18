@@ -4,7 +4,7 @@ steps:
     args:
       - build
       - -t
-      - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:$2444e5ee1c963b930d0c6ff529a4e0752fc74923
+      - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:2444e5ee1c963b930d0c6ff529a4e0752fc74923
       - .
 
   # 2.ArtifactRegistryにpush
