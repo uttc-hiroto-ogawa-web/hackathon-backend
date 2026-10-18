@@ -1,6 +1,6 @@
 steps:
   # 1.Dockerイメージをビルド
-  - name: hackathon-backend/backend/docker
+  - name: gcr.io/cloud-builders/docker
     args:
       - build
       - -t
@@ -8,13 +8,13 @@ steps:
       - .
 
   # 2.Artifact Registryにpush
-  - name: hackathon-backend/backend/docker
+  - name: gcr.io/cloud-builders/docker
     args:
       - push
       - us-central1-docker.pkg.dev/$PROJECT_ID/hackathon-backend/backend:$COMMIT_SHA
 
   # 3.Cloud Runにデプロイ
-  - name: hackathon-backend/backend/cloud-sdk
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     entrypoint: gcloud
     args:
       - run

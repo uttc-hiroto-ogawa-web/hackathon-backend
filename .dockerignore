@@ -2,5 +2,4 @@
 .env
 .env.*
 *.log
-Dockerfile
 .dockerignore
