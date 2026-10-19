@@ -7,11 +7,10 @@ import (
 	"context"
 	"log"
 	_ "embed"
-	strings
+	"strings"
 
 	"hackathon-backend/ai"
 	"hackathon-backend/config"
-	"hackathon-backend/model"
 	"hackathon-backend/router"
 
 	firebase "firebase.google.com/go/v4"
