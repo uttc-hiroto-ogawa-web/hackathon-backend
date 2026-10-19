@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"hackathon-backend/ai"
+	"hackathon-backend/model"
 	"hackathon-backend/config"
 	"hackathon-backend/router"
 
