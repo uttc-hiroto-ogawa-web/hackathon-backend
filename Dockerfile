@@ -19,7 +19,6 @@ RUN apk add --no-cache ca-certificates
 
 WORKDIR /app
 COPY --from=builder /app/server .
-COPY --from=builder /app/dao/init.sql ./dao/init.sql
 
 # Cloud Runは$PORT環境変数でリッスンポートを指定する(デフォルト8080)
 ENV PORT=8080

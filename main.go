@@ -6,6 +6,8 @@ package main
 import (
 	"context"
 	"log"
+	_ "embed"
+	strings
 
 	"hackathon-backend/ai"
 	"hackathon-backend/config"
@@ -19,13 +21,16 @@ import (
 	"gorm.io/gorm"
 )
 
+//go:embed dao/init.sql
+var initSQL string
+
 func main() {
 	cfg := config.Load()
 
 	db := connectDatabase(cfg)
-	if err := autoMigrate(db); err != nil {
-		log.Fatalf("failed to auto-migrate database: %v", err)
-	}
+	if err := runInitSQL(db); err != nil {
+        log.Fatalf("failed to initialize database from init.sql: %v", err)
+    }
 
 	
 	authClient := initFirebaseAuth(cfg)
@@ -95,4 +100,24 @@ func initGeminiClient(cfg *config.Config) *ai.GeminiClient {
 		log.Fatalf("failed to initialize gemini client (ADC): %v", err)
 	}
 	return client
+}
+
+
+// runInitSQL は init.sql の各 SQL 文を順番に実行する。
+func runInitSQL(db *gorm.DB) error {
+    statements := strings.Split(initSQL, ";")
+
+    for _, statement := range statements {
+        statement = strings.TrimSpace(statement)
+        if statement == "" {
+            continue
+        }
+
+        if err := db.Exec(statement).Error; err != nil {
+            return err
+        }
+    }
+
+    log.Println("database initialized successfully from init.sql")
+    return nil
 }
