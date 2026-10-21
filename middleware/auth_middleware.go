@@ -24,11 +24,6 @@ func AuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO, inacti
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
 		if header == "" || !strings.HasPrefix(header, "Bearer ") {
-			if header == ""{
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing header"})
-			}else{
-				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid Authorization header"})
-			}
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing or invalid Authorization header"})
 			return
 		}
