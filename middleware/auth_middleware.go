@@ -33,20 +33,16 @@ func AuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO, inacti
 
 		token, err := authClient.VerifyIDToken(c.Request.Context(), idToken)
 		if err != nil {
-			log.Printf("VerifyIDToken failed: %v", err)		//デバッグ用
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
 			return
 		}
-		log.Printf("VerifyIDToken succeeded")		//デバッグ用
 		user, err := userDAO.FindByFirebaseUID(token.UID)
 		if err != nil {
-			log.Printf("FindByFirebaseUID failed: %v", err)		//デバッグ用
 			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve user"})
 			return
 		}
 		if user == nil {
 			// トークンは有効だがアプリDBに未登録 = /api/users/sync をまだ呼んでいない状態。
-			log.Printf("No application user found for Firebase UID")	//デバッグ用
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "user not provisioned, call /api/users/sync first"})
 			return
 		}
