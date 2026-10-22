@@ -24,6 +24,7 @@ const (
 func AuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO, inactivityTimeout time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
+		//後で修正
 		log.Printf(
 			"AuthMiddleware: method=%s path=%s authorization_present=%t bearer_prefix=%t",
 			c.Request.Method,
@@ -31,6 +32,7 @@ func AuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO, inacti
     		header != "",
     		strings.HasPrefix(header, "Bearer "),
 		)
+		//
 		if header == "" || !strings.HasPrefix(header, "Bearer ") {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing or invalid Authorization header"})
 			return
