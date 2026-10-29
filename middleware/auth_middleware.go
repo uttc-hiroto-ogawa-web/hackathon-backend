@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"log"
 
 	"hackathon-backend/dao"
 
