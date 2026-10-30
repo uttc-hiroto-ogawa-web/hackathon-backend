@@ -28,7 +28,7 @@ steps:
       - managed
       - --allow-unauthenticated
       - --add-cloudsql-instances
-      - $PROJECT_ID:us-central1:uttc          # 変更: 自分のインスタンス名に
+      - $PROJECT_ID:us-central1:uttc
       - --quiet
 
 images:
