@@ -75,7 +75,7 @@ func Load() *Config {
 // DSN は接続文字列を返す。
 func (c *Config) DSN() string {
 	return fmt.Sprintf(
-		"%s:%s@unix(%s)/%s",
+		"%s:%s@unix(%s)/%s?parseTime=true&charset=utf8mb4&loc=Local",
 		c.DBUser,
 		c.DBPassword,
 		c.DBSocketPath,

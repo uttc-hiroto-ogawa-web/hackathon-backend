@@ -23,7 +23,6 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	gin.SetMode(cfg.GinMode)
 	engine := gin.New()
 	engine.Use(gin.Logger(), gin.Recovery())
-	
 
 	// ---- グローバルミドルウェア ----
 	engine.Use(middleware.SecurityHeadersMiddleware())
