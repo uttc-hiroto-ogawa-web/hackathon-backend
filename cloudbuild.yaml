@@ -26,6 +26,13 @@ steps:
       - us-central1
       - --platform
       - managed
+      - --allow-unauthenticated
+      - --add-cloudsql-instances
+      - $PROJECT_ID:us-central1:YOUR_INSTANCE          # 変更: 自分のインスタンス名に
+      - --update-env-vars                              # 変更: set ではなく update
+      - ^@^GIN_MODE=release@FIREBASE_PROJECT_ID=$PROJECT_ID@GEMINI_PROJECT_ID=$PROJECT_ID@GEMINI_LOCATION=us-central1@ALLOW_ORIGINS=https://YOUR-APP.vercel.app@DB_USER=YOUR_DB_USER@DB_NAME=hackathon@DB_SOCKET_PATH=/cloudsql/$PROJECT_ID:us-central1:YOUR_INSTANCE
+      - --update-secrets
+      - DB_PASSWORD=db-password:latest,CSRF_SECRET=csrf-secret:latest
       - --quiet
 
 images:
