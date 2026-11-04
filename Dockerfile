@@ -23,5 +23,4 @@ COPY --from=builder /app/server .
 # Cloud Runは$PORT環境変数でリッスンポートを指定する(デフォルト8080)
 ENV PORT=8080
 EXPOSE 8080
-
 ENTRYPOINT ["/app/server"]
