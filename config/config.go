@@ -71,7 +71,7 @@ func Load() *Config {
 		DBSocketPath: getEnv("DB_SOCKET_PATH", ""),
 		DBHost:       getEnv("DB_HOST", "127.0.0.1"),
 		DBPort:       getEnv("DB_PORT", "3306"),
-		DBName:       getEnv("DB_NAME", "hackathon"),
+		DBName:       getEnv("DB_NAME", "dbname"),
 
 		FirebaseCredentialsPath: getEnv("FIREBASE_CREDENTIALS_PATH", ""),
 		FirebaseProjectID:       getEnv("FIREBASE_PROJECT_ID", ""),
