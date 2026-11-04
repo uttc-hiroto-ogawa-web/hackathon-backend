@@ -19,6 +19,7 @@ RUN apk add --no-cache ca-certificates
 
 WORKDIR /app
 COPY --from=builder /app/server .
+ENV GIN_MODE=release
 
 # Cloud Runは$PORT環境変数でリッスンポートを指定する(デフォルト8080)
 ENV PORT=8080
