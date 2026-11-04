@@ -16,17 +16,33 @@ import (
 
 type fakeProductDAO struct {
 	products map[uint]*model.Product
+	images   map[uint]*model.ProductImage
 	nextID   uint
 }
 
 func newFakeProductDAO() *fakeProductDAO {
-	return &fakeProductDAO{products: map[uint]*model.Product{}, nextID: 1}
+	return &fakeProductDAO{
+		products: map[uint]*model.Product{},
+		images:   map[uint]*model.ProductImage{},
+		nextID:   1,
+	}
 }
 
 func (f *fakeProductDAO) Create(p *model.Product) error {
 	p.ID = f.nextID
 	f.nextID++
 	f.products[p.ID] = p
+	return nil
+}
+func (f *fakeProductDAO) CreateWithImage(p *model.Product, img *model.ProductImage) error {
+	if err := f.Create(p); err != nil {
+		return err
+	}
+	if img != nil {
+		img.ProductID = p.ID
+		f.images[p.ID] = img
+		p.ImageURL = "/api/products/image"
+	}
 	return nil
 }
 func (f *fakeProductDAO) FindByID(id uint) (*model.Product, error) {
@@ -36,12 +52,22 @@ func (f *fakeProductDAO) FindByID(id uint) (*model.Product, error) {
 	}
 	return p, nil
 }
+func (f *fakeProductDAO) FindImage(productID uint) (*model.ProductImage, error) {
+	img, ok := f.images[productID]
+	if !ok {
+		return nil, nil
+	}
+	return img, nil
+}
 func (f *fakeProductDAO) List(filter dao.ProductFilter) ([]model.Product, int64, error) {
 	var out []model.Product
 	for _, p := range f.products {
 		out = append(out, *p)
 	}
 	return out, int64(len(out)), nil
+}
+func (f *fakeProductDAO) ListLikedBy(userID uint, page, limit int) ([]model.Product, int64, error) {
+	return nil, 0, nil
 }
 func (f *fakeProductDAO) Update(p *model.Product) error {
 	f.products[p.ID] = p
@@ -71,25 +97,22 @@ func (f *fakeProductDAO) IncrementLikeCount(id uint, delta int) error {
 }
 
 type fakeLikeDAO struct {
-	likes map[string]*model.Like
+	likes map[[2]uint]*model.Like
 }
 
 func newFakeLikeDAO() *fakeLikeDAO {
-	return &fakeLikeDAO{likes: map[string]*model.Like{}}
-}
-func key(userID, productID uint) string {
-	return string(rune(userID)) + "_" + string(rune(productID))
+	return &fakeLikeDAO{likes: map[[2]uint]*model.Like{}}
 }
 func (f *fakeLikeDAO) Create(l *model.Like) error {
-	f.likes[key(l.UserID, l.ProductID)] = l
+	f.likes[[2]uint{l.UserID, l.ProductID}] = l
 	return nil
 }
 func (f *fakeLikeDAO) Delete(userID, productID uint) error {
-	delete(f.likes, key(userID, productID))
+	delete(f.likes, [2]uint{userID, productID})
 	return nil
 }
 func (f *fakeLikeDAO) FindByUserAndProduct(userID, productID uint) (*model.Like, error) {
-	l, ok := f.likes[key(userID, productID)]
+	l, ok := f.likes[[2]uint{userID, productID}]
 	if !ok {
 		return nil, nil
 	}
@@ -124,46 +147,98 @@ func (f *fakeAIUsecase) ModerateImage(ctx context.Context, imageBytes []byte, mi
 	return false, "", nil
 }
 
+func newUsecase() (usecase.ProductUsecase, *fakeProductDAO) {
+	productDAO := newFakeProductDAO()
+	return usecase.NewProductUsecase(productDAO, newFakeLikeDAO(), &fakeAIUsecase{}), productDAO
+}
+
+// 最小のPNGヘッダ(http.DetectContentType が image/png と判定できる先頭バイト列)。
+var pngBytes = []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0}
+
 // ---- テスト本体 ----
 
 func TestCreateProduct_Success(t *testing.T) {
-	productDAO := newFakeProductDAO()
-	likeDAO := newFakeLikeDAO()
-	uc := usecase.NewProductUsecase(productDAO, likeDAO, &fakeAIUsecase{})
+	uc, _ := newUsecase()
 
 	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
-		Title: "テスト商品", Price: 1000, Category: "本",
+		Title: "テスト商品", Price: 1000, Category: "book",
 	})
 
 	require.NoError(t, err)
 	assert.Equal(t, "テスト商品", product.Title)
 	assert.Equal(t, model.StatusOnSale, product.Status)
 	assert.Equal(t, uint(1), product.SellerID)
+	assert.Equal(t, "good", product.Condition, "状態は未指定ならgoodになる")
 }
 
-func TestCreateProduct_EmptyTitle_ReturnsError(t *testing.T) {
-	uc := usecase.NewProductUsecase(newFakeProductDAO(), newFakeLikeDAO(), &fakeAIUsecase{})
+func TestCreateProduct_EscapesHTML(t *testing.T) {
+	uc, _ := newUsecase()
+
+	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
+		Title: "<script>alert(1)</script>", Price: 100,
+	})
+
+	require.NoError(t, err)
+	assert.NotContains(t, product.Title, "<script>")
+}
+
+func TestCreateProduct_EmptyTitle_ReturnsValidationError(t *testing.T) {
+	uc, _ := newUsecase()
 
 	_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
 		Title: "   ", Price: 100,
 	})
 
+	var ve *usecase.ValidationError
+	require.ErrorAs(t, err, &ve)
+	assert.Equal(t, "title", ve.Field)
+}
+
+func TestCreateProduct_InvalidPrice_ReturnsError(t *testing.T) {
+	uc, _ := newUsecase()
+
+	for _, price := range []int{-100, 0, 10_000_001} {
+		_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
+			Title: "商品", Price: price,
+		})
+		assert.Error(t, err, "price=%d", price)
+	}
+}
+
+func TestCreateProduct_InvalidCategory_ReturnsError(t *testing.T) {
+	uc, _ := newUsecase()
+
+	_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
+		Title: "商品", Price: 100, Category: "'; DROP TABLE products;--",
+	})
 	assert.Error(t, err)
 }
 
-func TestCreateProduct_NegativePrice_ReturnsError(t *testing.T) {
-	uc := usecase.NewProductUsecase(newFakeProductDAO(), newFakeLikeDAO(), &fakeAIUsecase{})
+func TestCreateProduct_WithImage_StoresImage(t *testing.T) {
+	uc, productDAO := newUsecase()
 
-	_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
-		Title: "商品", Price: -100,
+	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
+		Title: "画像あり", Price: 100,
+		Image: &usecase.ImageUpload{Data: pngBytes},
 	})
 
+	require.NoError(t, err)
+	assert.NotEmpty(t, product.ImageURL)
+	assert.Equal(t, "image/png", productDAO.images[product.ID].MimeType)
+}
+
+func TestCreateProduct_NonImageFile_Rejected(t *testing.T) {
+	uc, _ := newUsecase()
+
+	_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
+		Title: "偽装", Price: 100,
+		Image: &usecase.ImageUpload{Data: []byte("<html><script>alert(1)</script></html>")},
+	})
 	assert.Error(t, err)
 }
 
 func TestUpdateProduct_ForbiddenForNonOwner(t *testing.T) {
-	productDAO := newFakeProductDAO()
-	uc := usecase.NewProductUsecase(productDAO, newFakeLikeDAO(), &fakeAIUsecase{})
+	uc, _ := newUsecase()
 
 	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{Title: "商品A", Price: 500})
 	require.NoError(t, err)
@@ -173,9 +248,7 @@ func TestUpdateProduct_ForbiddenForNonOwner(t *testing.T) {
 }
 
 func TestLikeAndUnlikeProduct(t *testing.T) {
-	productDAO := newFakeProductDAO()
-	likeDAO := newFakeLikeDAO()
-	uc := usecase.NewProductUsecase(productDAO, likeDAO, &fakeAIUsecase{})
+	uc, productDAO := newUsecase()
 
 	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{Title: "商品", Price: 100})
 	require.NoError(t, err)
@@ -185,8 +258,18 @@ func TestLikeAndUnlikeProduct(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, liked.LikeCount)
 
+	// 二重にいいねしてもカウントは増えない(冪等)
+	require.NoError(t, uc.LikeProduct(2, product.ID))
+	liked, _ = productDAO.FindByID(product.ID)
+	assert.Equal(t, 1, liked.LikeCount)
+
 	require.NoError(t, uc.UnlikeProduct(2, product.ID))
 	unliked, err := productDAO.FindByID(product.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 0, unliked.LikeCount)
+}
+
+func TestLikeProduct_NotFound(t *testing.T) {
+	uc, _ := newUsecase()
+	assert.ErrorIs(t, uc.LikeProduct(1, 9999), usecase.ErrProductNotFound)
 }

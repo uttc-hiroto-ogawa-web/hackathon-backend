@@ -1,13 +1,20 @@
 -- ============================================================
 -- 次世代フリマアプリ DBスキーマ
 -- MySQL / Cloud SQL
+-- 起動時(main.go)に毎回実行されるため、すべて IF NOT EXISTS で冪等にしてある。
+-- 注意: 文の区切りはセミコロン。コメント行の中にセミコロンを書かないこと。
+-- 既存テーブルへの列追加(users の新規項目など)は main.go の migrateSchema が行う。
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS users (
     id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     firebase_uid    VARCHAR(128) NOT NULL,
     email           VARCHAR(255) NOT NULL,
-    name            VARCHAR(100) NOT NULL,
+    username        VARCHAR(10)  NOT NULL DEFAULT '',
+    name            VARCHAR(100) NOT NULL DEFAULT '',
+    furigana        VARCHAR(100) NOT NULL DEFAULT '',
+    age             INT NOT NULL DEFAULT 0,
+    address         VARCHAR(255) NOT NULL DEFAULT '',
     avatar_url      VARCHAR(512),
     created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
@@ -18,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
     PRIMARY KEY (id),
     UNIQUE KEY uq_users_firebase_uid (firebase_uid),
     UNIQUE KEY uq_users_email (email)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
 CREATE TABLE IF NOT EXISTS products (
@@ -49,9 +56,27 @@ CREATE TABLE IF NOT EXISTS products (
     INDEX idx_products_is_flagged (is_flagged),
     INDEX idx_products_created_at (created_at),
     INDEX idx_products_status_category (status, category),
+    INDEX idx_products_list (is_flagged, status, created_at),
 
     CONSTRAINT chk_products_price CHECK (price >= 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+CREATE TABLE IF NOT EXISTS product_images (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    product_id      BIGINT UNSIGNED NOT NULL,
+    mime_type       VARCHAR(50) NOT NULL,
+    data            MEDIUMBLOB NOT NULL,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_product_images_product_id (product_id),
+
+    CONSTRAINT fk_product_images_product
+        FOREIGN KEY (product_id)
+        REFERENCES products(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
 CREATE TABLE IF NOT EXISTS purchases (
@@ -79,7 +104,7 @@ CREATE TABLE IF NOT EXISTS purchases (
         ON DELETE CASCADE,
 
     INDEX idx_purchases_buyer_id (buyer_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -116,7 +141,7 @@ CREATE TABLE IF NOT EXISTS messages (
         receiver_id,
         created_at
     )
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
 CREATE TABLE IF NOT EXISTS likes (
@@ -143,4 +168,4 @@ CREATE TABLE IF NOT EXISTS likes (
         ON DELETE CASCADE,
 
     INDEX idx_likes_product_id (product_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

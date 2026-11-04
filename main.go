@@ -2,16 +2,18 @@
 // レイヤードアーキテクチャ: controller -> usecase -> dao -> model の順に依存する。
 package main
 
-
 import (
 	"context"
-	"log"
 	_ "embed"
+	"fmt"
+	"log"
+	"regexp"
 	"strings"
+	"time"
 
 	"hackathon-backend/ai"
-	"hackathon-backend/model"
 	"hackathon-backend/config"
+	"hackathon-backend/model"
 	"hackathon-backend/router"
 
 	firebase "firebase.google.com/go/v4"
@@ -19,20 +21,27 @@ import (
 	"google.golang.org/api/option"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 //go:embed dao/init.sql
 var initSQL string
 
+var dbNameRe = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+
 func main() {
 	cfg := config.Load()
 
+	// 1) DB(スキーマ)が無ければ作成 → 2) 接続 → 3) テーブル作成 → 4) 既存テーブルへの列追加
+	ensureDatabase(cfg)
 	db := connectDatabase(cfg)
 	if err := runInitSQL(db); err != nil {
-        log.Fatalf("failed to initialize database from init.sql: %v", err)
-    }
+		log.Fatalf("failed to initialize database from init.sql: %v", err)
+	}
+	if err := migrateSchema(db); err != nil {
+		log.Fatalf("failed to migrate schema: %v", err)
+	}
 
-	
 	authClient := initFirebaseAuth(cfg)
 	geminiClient := initGeminiClient(cfg)
 
@@ -44,29 +53,115 @@ func main() {
 	}
 }
 
+// openWithRetry はCloud SQLのソケット/ネットワークが起動直後で未準備の場合に備え、数回リトライする。
+func openWithRetry(dsn string) (*gorm.DB, error) {
+	var lastErr error
+	for attempt := 1; attempt <= 5; attempt++ {
+		db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
+			Logger: logger.Default.LogMode(logger.Warn),
+		})
+		if err == nil {
+			return db, nil
+		}
+		lastErr = err
+		log.Printf("[db] connect attempt %d/5 failed: %v", attempt, err)
+		time.Sleep(time.Duration(attempt) * 2 * time.Second)
+	}
+	return nil, lastErr
+}
+
+// ensureDatabase はDB(スキーマ)が存在しなければ作成する。
+// 「DBが作成されていない」状態(Cloud SQLインスタンスだけ作って DB_NAME のDBが無い)でも起動できるようにする。
+// 権限が無い場合は警告のみで続行する(既にDBがあるなら後続の接続は成功する)。
+func ensureDatabase(cfg *config.Config) {
+	if !dbNameRe.MatchString(cfg.DBName) {
+		log.Fatalf("invalid DB_NAME %q (allowed: letters, digits, underscore)", cfg.DBName)
+	}
+
+	db, err := openWithRetry(cfg.DSN(false))
+	if err != nil {
+		log.Printf("[db] could not connect without database name, skipping CREATE DATABASE: %v", err)
+		return
+	}
+	defer func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	}()
+
+	stmt := fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4", cfg.DBName)
+	if err := db.Exec(stmt).Error; err != nil {
+		log.Printf("[db] CREATE DATABASE failed (continuing, the database may already exist): %v", err)
+		return
+	}
+	log.Printf("[db] database %q is ready", cfg.DBName)
+}
+
 func connectDatabase(cfg *config.Config) *gorm.DB {
-	db, err := gorm.Open(mysql.Open(cfg.DSN()), &gorm.Config{})
+	db, err := openWithRetry(cfg.DSN(true))
 	if err != nil {
 		log.Fatalf("failed to connect to database: %v", err)
 	}
 	return db
 }
 
-// autoMigrate はGORMのAutoMigrateでスキーマを最新化する。
-// 本番運用ではdao/init.sqlをベースにしたマイグレーションツールとの併用を推奨するが、
-// ハッカソン用途としてはAutoMigrateで開発速度を優先する。
-func autoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(
-		&model.User{},
-		&model.Product{},
-		&model.Purchase{},
-		&model.Message{},
-		&model.Like{},
-	)
+// runInitSQL は init.sql の各 SQL 文を順番に実行する(すべて IF NOT EXISTS のため何度実行しても安全)。
+// 「--」で始まるコメント行を取り除いてからセミコロンで分割する。
+func runInitSQL(db *gorm.DB) error {
+	var sb strings.Builder
+	for _, line := range strings.Split(initSQL, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "--") {
+			continue
+		}
+		sb.WriteString(line)
+		sb.WriteString("\n")
+	}
+
+	for _, statement := range strings.Split(sb.String(), ";") {
+		statement = strings.TrimSpace(statement)
+		if statement == "" {
+			continue
+		}
+		if err := db.Exec(statement).Error; err != nil {
+			return fmt.Errorf("%w (statement: %.80s...)", err, statement)
+		}
+	}
+
+	log.Println("database initialized successfully from init.sql")
+	return nil
+}
+
+// migrateSchema は「CREATE TABLE IF NOT EXISTS では追加されない」既存テーブルへの新規列を補う。
+// 旧バージョンのusersテーブル(name/emailのみ)が既にあるDBでも、起動時に新しい列が追加される。
+func migrateSchema(db *gorm.DB) error {
+	migrator := db.Migrator()
+	columns := []struct {
+		model interface{}
+		field string
+	}{
+		{&model.User{}, "Username"},
+		{&model.User{}, "Furigana"},
+		{&model.User{}, "Age"},
+		{&model.User{}, "Address"},
+	}
+	for _, col := range columns {
+		if migrator.HasColumn(col.model, col.field) {
+			continue
+		}
+		if err := migrator.AddColumn(col.model, col.field); err != nil {
+			return fmt.Errorf("add column %s: %w", col.field, err)
+		}
+		log.Printf("[db] added column users.%s", col.field)
+	}
+	return nil
 }
 
 func initFirebaseAuth(cfg *config.Config) *firebaseauth.Client {
 	ctx := context.Background()
+
+	if cfg.FirebaseProjectID == "" {
+		log.Fatal("FIREBASE_PROJECT_ID is required (it must match the Firebase project used by the frontend)")
+	}
 
 	var app *firebase.App
 	var err error
@@ -91,33 +186,14 @@ func initFirebaseAuth(cfg *config.Config) *firebaseauth.Client {
 
 // initGeminiClient はGemini Enterprise Agent Platform(Vertex AI)向けのクライアントを
 // ADC(Application Default Credentials)で初期化する。
-// ADCの解決は起動時に一度だけ行い、失敗した場合は起動自体を止める(フェイルファスト)。
+// 失敗してもサーバー全体は止めず、AI機能だけを無効(503)にして起動する。
 func initGeminiClient(cfg *config.Config) *ai.GeminiClient {
 	ctx := context.Background()
 
 	client, err := ai.NewGeminiClient(ctx, cfg.GeminiProjectID, cfg.GeminiLocation, cfg.GeminiModel)
 	if err != nil {
-		log.Fatalf("failed to initialize gemini client (ADC): %v", err)
+		log.Printf("[warn] AI features disabled: %v", err)
+		return nil
 	}
 	return client
-}
-
-
-// runInitSQL は init.sql の各 SQL 文を順番に実行する。
-func runInitSQL(db *gorm.DB) error {
-    statements := strings.Split(initSQL, ";")
-
-    for _, statement := range statements {
-        statement = strings.TrimSpace(statement)
-        if statement == "" {
-            continue
-        }
-
-        if err := db.Exec(statement).Error; err != nil {
-            return err
-        }
-    }
-
-    log.Println("database initialized successfully from init.sql")
-    return nil
 }

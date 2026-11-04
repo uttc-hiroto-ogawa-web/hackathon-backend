@@ -1,13 +1,15 @@
 package usecase
 
 import (
-	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
 	"hackathon-backend/util"
 )
+
+const maxMessageRunes = 1000
 
 type MessageUsecase interface {
 	SendMessage(senderID, receiverID uint, productID *uint, content string) (*model.Message, error)
@@ -19,19 +21,23 @@ type MessageUsecase interface {
 type messageUsecase struct {
 	messageDAO dao.MessageDAO
 	userDAO    dao.UserDAO
+	productDAO dao.ProductDAO
 }
 
-func NewMessageUsecase(messageDAO dao.MessageDAO, userDAO dao.UserDAO) MessageUsecase {
-	return &messageUsecase{messageDAO: messageDAO, userDAO: userDAO}
+func NewMessageUsecase(messageDAO dao.MessageDAO, userDAO dao.UserDAO, productDAO dao.ProductDAO) MessageUsecase {
+	return &messageUsecase{messageDAO: messageDAO, userDAO: userDAO, productDAO: productDAO}
 }
 
 func (u *messageUsecase) SendMessage(senderID, receiverID uint, productID *uint, content string) (*model.Message, error) {
 	content = strings.TrimSpace(content)
 	if content == "" {
-		return nil, errors.New("message content is required")
+		return nil, invalid("content", "メッセージを入力してください。")
+	}
+	if utf8.RuneCountInString(content) > maxMessageRunes {
+		return nil, invalid("content", "メッセージは1000文字以内で入力してください。")
 	}
 	if senderID == receiverID {
-		return nil, errors.New("cannot send a message to yourself")
+		return nil, invalid("receiver_id", "自分自身にメッセージは送れません。")
 	}
 
 	receiver, err := u.userDAO.FindByID(receiverID)
@@ -39,7 +45,17 @@ func (u *messageUsecase) SendMessage(senderID, receiverID uint, productID *uint,
 		return nil, err
 	}
 	if receiver == nil {
-		return nil, errors.New("receiver not found")
+		return nil, ErrUserNotFound
+	}
+
+	if productID != nil {
+		product, err := u.productDAO.FindByID(*productID)
+		if err != nil {
+			return nil, err
+		}
+		if product == nil {
+			return nil, ErrProductNotFound
+		}
 	}
 
 	message := &model.Message{

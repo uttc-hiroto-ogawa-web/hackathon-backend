@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"io"
 	"net/http"
 
 	"hackathon-backend/usecase"
@@ -19,17 +18,17 @@ func NewAIController(aiUsecase usecase.AIUsecase, productUsecase usecase.Product
 }
 
 type generateDescriptionRequest struct {
-	Title     string `json:"title" binding:"required"`
-	Category  string `json:"category"`
-	Condition string `json:"condition"`
-	Keywords  string `json:"keywords"`
+	Title     string `json:"title" binding:"required,max=200"`
+	Category  string `json:"category" binding:"max=50"`
+	Condition string `json:"condition" binding:"max=50"`
+	Keywords  string `json:"keywords" binding:"max=500"`
 }
 
 // GenerateDescription は商品タイトル等から商品説明文を自動生成するAPI。
 func (ctl *AIController) GenerateDescription(c *gin.Context) {
 	var req generateDescriptionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品名を入力してください。", "code": "VALIDATION_ERROR"})
 		return
 	}
 
@@ -37,44 +36,35 @@ func (ctl *AIController) GenerateDescription(c *gin.Context) {
 		c.Request.Context(), req.Title, req.Category, req.Condition, req.Keywords,
 	)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "failed to generate description: " + err.Error()})
+		writeAIError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"description": description})
 }
 
 type askQuestionRequest struct {
-	ProductID           *uint  `json:"product_id"`
-	ProductTitle        string `json:"product_title"`
-	ProductDescription  string `json:"product_description"`
-	Question            string `json:"question" binding:"required"`
+	ProductID *uint  `json:"product_id"`
+	Question  string `json:"question" binding:"required,max=500"`
 }
 
-// AskQuestion は商品に関する質問にGeminiが回答するAPI。
-// product_idが指定されればDBから商品情報を取得し、未指定ならリクエストのtitle/descriptionを利用する。
+// AskQuestion は商品に関する質問にGeminiが回答するAPI。商品情報はDBから取得する
+// (クライアントから商品説明を受け取らない = 任意のプロンプトを流し込まれにくくする)。
 func (ctl *AIController) AskQuestion(c *gin.Context) {
 	var req askQuestionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if err := c.ShouldBindJSON(&req); err != nil || req.ProductID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "質問は500文字以内で入力してください。", "code": "VALIDATION_ERROR"})
 		return
 	}
 
-	title := req.ProductTitle
-	description := req.ProductDescription
-
-	if req.ProductID != nil {
-		product, err := ctl.productUsecase.GetProduct(*req.ProductID)
-		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "product not found"})
-			return
-		}
-		title = product.Title
-		description = product.Description
+	product, err := ctl.productUsecase.GetProduct(*req.ProductID)
+	if err != nil {
+		writeUsecaseError(c, err)
+		return
 	}
 
-	answer, err := ctl.aiUsecase.AnswerQuestion(c.Request.Context(), title, description, req.Question)
+	answer, err := ctl.aiUsecase.AnswerQuestion(c.Request.Context(), product.Title, product.Description, req.Question)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "failed to generate answer: " + err.Error()})
+		writeAIError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"answer": answer})
@@ -84,35 +74,40 @@ func (ctl *AIController) AskQuestion(c *gin.Context) {
 // multipart/form-data で "image" (ファイル) と "caption" (テキスト) を受け取る。
 func (ctl *AIController) AnalyzeImage(c *gin.Context) {
 	caption := c.PostForm("caption")
-
-	fileHeader, err := c.FormFile("image")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "image file is required"})
+	if len([]rune(caption)) > 2500 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "キャプションが長すぎます。", "code": "VALIDATION_ERROR"})
 		return
 	}
 
-	file, err := fileHeader.Open()
+	image, err := readUploadedImage(c)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to open uploaded image"})
+		writeUsecaseError(c, err)
 		return
 	}
-	defer file.Close()
-
-	imageBytes, err := io.ReadAll(file)
+	if image == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "画像ファイルを選択してください。", "code": "VALIDATION_ERROR", "field": "image"})
+		return
+	}
+	mimeType, err := usecase.DetectImage(image.Data)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read uploaded image"})
+		writeUsecaseError(c, err)
 		return
 	}
 
-	mimeType := fileHeader.Header.Get("Content-Type")
-	if mimeType == "" {
-		mimeType = "image/jpeg"
-	}
-
-	analysis, err := ctl.aiUsecase.AnalyzeImageCaptionRelation(c.Request.Context(), imageBytes, mimeType, caption)
+	analysis, err := ctl.aiUsecase.AnalyzeImageCaptionRelation(c.Request.Context(), image.Data, mimeType, caption)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "failed to analyze image: " + err.Error()})
+		writeAIError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"analysis": analysis})
+}
+
+// writeAIError はAI呼び出し失敗を502で返す(詳細はログのみ。APIの応答本文をクライアントへ漏らさない)。
+func writeAIError(c *gin.Context, err error) {
+	if err == usecase.ErrAIUnavailable {
+		writeUsecaseError(c, err)
+		return
+	}
+	logAIFailure(c, err)
+	c.JSON(http.StatusBadGateway, gin.H{"error": "AIの呼び出しに失敗しました。時間をおいて再度お試しください。"})
 }

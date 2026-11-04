@@ -15,7 +15,7 @@ type Purchase struct {
 	ProductID       uint           `gorm:"uniqueIndex;not null" json:"product_id"`
 	Product         Product        `gorm:"foreignKey:ProductID" json:"product,omitempty"`
 	BuyerID         uint           `gorm:"index;not null" json:"buyer_id"`
-	Buyer           User           `gorm:"foreignKey:BuyerID" json:"buyer,omitempty"`
+	Buyer           User           `gorm:"foreignKey:BuyerID" json:"-"`
 	Status          PurchaseStatus `gorm:"size:20;default:completed" json:"status"`
 	ShippingAddress string         `gorm:"size:512" json:"shipping_address"`
 	PurchasedAt     time.Time      `json:"purchased_at"`

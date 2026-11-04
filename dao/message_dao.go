@@ -1,6 +1,8 @@
 package dao
 
 import (
+	"time"
+
 	"hackathon-backend/model"
 
 	"gorm.io/gorm"
@@ -8,6 +10,7 @@ import (
 
 type MessageDAO interface {
 	Create(message *model.Message) error
+	// FindConversation は2者間の会話のうち「最新の limit 件」を、古い順に並べて返す。
 	FindConversation(userA, userB uint, page, limit int) ([]model.Message, int64, error)
 	// ListConversationPartners はログインユーザーがやり取りしたことのある相手一覧(最新メッセージ付き)を返す。
 	ListConversationPartners(userID uint) ([]ConversationSummary, error)
@@ -17,11 +20,11 @@ type MessageDAO interface {
 
 // ConversationSummary はDM一覧画面用の要約情報。
 type ConversationSummary struct {
-	PartnerID      uint   `json:"partner_id"`
-	PartnerName    string `json:"partner_name"`
-	LastMessage    string `json:"last_message"`
-	LastMessageAt  string `json:"last_message_at"`
-	UnreadCount    int64  `json:"unread_count"`
+	PartnerID     uint      `json:"partner_id"`
+	PartnerName   string    `json:"partner_name"`
+	LastMessage   string    `json:"last_message"`
+	LastMessageAt time.Time `json:"last_message_at"`
+	UnreadCount   int64     `json:"unread_count"`
 }
 
 type messageDAO struct {
@@ -33,13 +36,12 @@ func NewMessageDAO(db *gorm.DB) MessageDAO {
 }
 
 func (d *messageDAO) Create(message *model.Message) error {
-	return d.db.Create(message).Error
+	return d.db.Omit("Sender", "Receiver").Create(message).Error
 }
 
-// FindConversation は2ユーザー間のメッセージ履歴を時系列で取得する。
 func (d *messageDAO) FindConversation(userA, userB uint, page, limit int) ([]model.Message, int64, error) {
 	query := d.db.Model(&model.Message{}).Where(
-		"(sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)",
+		"((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))",
 		userA, userB, userB, userA,
 	)
 
@@ -56,10 +58,14 @@ func (d *messageDAO) FindConversation(userA, userB uint, page, limit int) ([]mod
 	}
 	offset := (page - 1) * limit
 
+	// 新しい順に取得してから反転する(長い会話でも常に直近のやり取りが表示されるように)。
 	var messages []model.Message
-	err := query.Order("created_at ASC").Limit(limit).Offset(offset).Find(&messages).Error
+	err := query.Order("created_at DESC, id DESC").Limit(limit).Offset(offset).Find(&messages).Error
 	if err != nil {
 		return nil, 0, err
+	}
+	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
+		messages[i], messages[j] = messages[j], messages[i]
 	}
 	return messages, total, nil
 }
@@ -67,33 +73,31 @@ func (d *messageDAO) FindConversation(userA, userB uint, page, limit int) ([]mod
 func (d *messageDAO) ListConversationPartners(userID uint) ([]ConversationSummary, error) {
 	var summaries []ConversationSummary
 
-	// 送受信両方向から関わりのある相手IDのうち、直近のメッセージを集約する。
+	// 送受信両方向から関わりのある相手IDごとに、直近のメッセージを1件ずつ集約する。
+	// 相手の表示名は公開情報であるユーザー名(username)を使う。
 	rawQuery := `
 		SELECT
-			partner_id,
-			u.name AS partner_name,
+			latest.partner_id AS partner_id,
+			u.username AS partner_name,
 			m.content AS last_message,
 			m.created_at AS last_message_at,
 			(
 				SELECT COUNT(*) FROM messages um
-				WHERE um.receiver_id = ? AND um.sender_id = partner_id AND um.is_read = false
+				WHERE um.receiver_id = ? AND um.sender_id = latest.partner_id AND um.is_read = false
 			) AS unread_count
 		FROM (
 			SELECT
 				CASE WHEN sender_id = ? THEN receiver_id ELSE sender_id END AS partner_id,
-				MAX(created_at) AS max_created_at
+				MAX(id) AS last_id
 			FROM messages
 			WHERE sender_id = ? OR receiver_id = ?
-			GROUP BY partner_id
+			GROUP BY CASE WHEN sender_id = ? THEN receiver_id ELSE sender_id END
 		) AS latest
-		JOIN messages m ON (
-			(m.sender_id = latest.partner_id AND m.receiver_id = ?) OR
-			(m.receiver_id = latest.partner_id AND m.sender_id = ?)
-		) AND m.created_at = latest.max_created_at
+		JOIN messages m ON m.id = latest.last_id
 		JOIN users u ON u.id = latest.partner_id
-		ORDER BY m.created_at DESC
+		ORDER BY m.created_at DESC, m.id DESC
 	`
-	err := d.db.Raw(rawQuery, userID, userID, userID, userID, userID, userID).Scan(&summaries).Error
+	err := d.db.Raw(rawQuery, userID, userID, userID, userID, userID).Scan(&summaries).Error
 	if err != nil {
 		return nil, err
 	}

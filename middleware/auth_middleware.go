@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -12,37 +13,79 @@ import (
 )
 
 const (
-	ContextKeyUserID      = "userID"
-	ContextKeyFirebaseUID = "firebaseUID"
+	ContextKeyUserID        = "userID"
+	ContextKeyFirebaseUID   = "firebaseUID"
+	ContextKeyFirebaseToken = "firebaseToken"
 )
 
-// AuthMiddleware はAuthorizationヘッダのFirebase IDトークンを検証し、
-// アプリDB上のユーザーIDをGinコンテキストへセットする。
+// フロントエンドが分岐に使うエラーコード。
+const (
+	CodeUserNotRegistered = "USER_NOT_REGISTERED"
+	CodeSessionTimeout    = "SESSION_TIMEOUT"
+	CodeInvalidToken      = "INVALID_TOKEN"
+)
+
+func verifyBearerToken(c *gin.Context, authClient *firebaseauth.Client) (*firebaseauth.Token, bool) {
+	header := c.GetHeader("Authorization")
+	if header == "" || !strings.HasPrefix(header, "Bearer ") {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+			"error": "missing or invalid Authorization header",
+			"code":  CodeInvalidToken,
+		})
+		return nil, false
+	}
+	idToken := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+
+	token, err := authClient.VerifyIDToken(c.Request.Context(), idToken)
+	if err != nil {
+		// 原因調査用(FIREBASE_PROJECT_IDの不一致、トークン期限切れ、時計ずれなど)。トークン自体はログに出さない。
+		log.Printf("[auth] VerifyIDToken failed: %v", err)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+			"error": "invalid or expired token",
+			"code":  CodeInvalidToken,
+		})
+		return nil, false
+	}
+	return token, true
+}
+
+// FirebaseAuthMiddleware はFirebase IDトークンの検証だけを行う。
+// アプリDBに未登録のユーザー(新規登録前)でも通す必要がある
+// /api/users/register, /api/users/login, /api/users/me で使う。
+func FirebaseAuthMiddleware(authClient *firebaseauth.Client) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token, ok := verifyBearerToken(c, authClient)
+		if !ok {
+			return
+		}
+		c.Set(ContextKeyFirebaseToken, token)
+		c.Set(ContextKeyFirebaseUID, token.UID)
+		c.Next()
+	}
+}
+
+// AuthMiddleware はFirebase IDトークンを検証し、アプリDB上のユーザーIDをGinコンテキストへセットする。
 // また「一定期間ログインがない(=非アクティブ)場合は自動ログアウトする」要件を満たすため、
-// 最終アクティブ時刻をチェックし、タイムアウトを超えていれば401を返す。
+// 最終アクティブ時刻をチェックし、タイムアウトを超えていれば401(SESSION_TIMEOUT)を返す。
 func AuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO, inactivityTimeout time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		header := c.GetHeader("Authorization")
-		
-		if header == "" || !strings.HasPrefix(header, "Bearer ") {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing or invalid Authorization header"})
+		token, ok := verifyBearerToken(c, authClient)
+		if !ok {
 			return
 		}
-		idToken := strings.TrimPrefix(header, "Bearer ")
 
-		token, err := authClient.VerifyIDToken(c.Request.Context(), idToken)
-		if err != nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
-			return
-		}
 		user, err := userDAO.FindByFirebaseUID(token.UID)
 		if err != nil {
+			log.Printf("[auth] failed to resolve user: %v", err)
 			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve user"})
 			return
 		}
 		if user == nil {
-			// トークンは有効だがアプリDBに未登録 = /api/users/sync をまだ呼んでいない状態。
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "user not provisioned, call /api/users/sync first"})
+			// トークンは有効だがアプリDBに未登録 = 新規登録(/api/users/register)がまだ済んでいない。
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error": "user is not registered",
+				"code":  CodeUserNotRegistered,
+			})
 			return
 		}
 
@@ -50,7 +93,7 @@ func AuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO, inacti
 		if user.LastActiveAt != nil && time.Since(*user.LastActiveAt) > inactivityTimeout {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"error": "session expired due to inactivity, please login again",
-				"code":  "SESSION_TIMEOUT",
+				"code":  CodeSessionTimeout,
 			})
 			return
 		}
@@ -60,6 +103,7 @@ func AuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO, inacti
 
 		c.Set(ContextKeyUserID, user.ID)
 		c.Set(ContextKeyFirebaseUID, token.UID)
+		c.Set(ContextKeyFirebaseToken, token)
 		c.Next()
 	}
 }
@@ -72,4 +116,14 @@ func CurrentUserID(c *gin.Context) (uint, bool) {
 	}
 	id, ok := v.(uint)
 	return id, ok
+}
+
+// CurrentFirebaseToken は検証済みのFirebaseトークンを取り出す。
+func CurrentFirebaseToken(c *gin.Context) (*firebaseauth.Token, bool) {
+	v, ok := c.Get(ContextKeyFirebaseToken)
+	if !ok {
+		return nil, false
+	}
+	token, ok := v.(*firebaseauth.Token)
+	return token, ok
 }

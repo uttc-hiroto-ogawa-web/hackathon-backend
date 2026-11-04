@@ -24,12 +24,12 @@ func NewPurchaseDAO(db *gorm.DB) PurchaseDAO {
 }
 
 func (d *purchaseDAO) Create(purchase *model.Purchase) error {
-	return d.db.Create(purchase).Error
+	return d.db.Omit("Product", "Buyer").Create(purchase).Error
 }
 
 func (d *purchaseDAO) FindByID(id uint) (*model.Purchase, error) {
 	var purchase model.Purchase
-	err := d.db.Preload("Product").Preload("Buyer").First(&purchase, id).Error
+	err := d.db.Preload("Product").First(&purchase, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -59,16 +59,10 @@ func (d *purchaseDAO) ListByBuyer(buyerID uint, page, limit int) ([]model.Purcha
 		return nil, 0, err
 	}
 
-	if page < 1 {
-		page = 1
-	}
-	if limit < 1 || limit > 100 {
-		limit = 20
-	}
-	offset := (page - 1) * limit
+	_, limit, offset := normalizePaging(page, limit)
 
 	var purchases []model.Purchase
-	err := query.Preload("Product").Order("purchased_at DESC").
+	err := query.Preload("Product").Order("purchased_at DESC, id DESC").
 		Limit(limit).Offset(offset).Find(&purchases).Error
 	if err != nil {
 		return nil, 0, err

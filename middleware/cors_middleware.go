@@ -8,15 +8,15 @@ import (
 )
 
 // CORSMiddleware はVercelにデプロイされたフロントエンドからのクロスオリジンリクエストを許可する。
-// 認証情報(Authorization ヘッダ / Cookie)を伴うリクエストに対応するため AllowCredentials を有効にし、
-// AllowOrigins は環境変数で明示的に許可されたオリジンのみに限定する(ワイルドカード禁止 = CSRF対策の一部)。
+// 認証はCookieではなく Authorization ヘッダ(Firebase IDトークン)で行うため、AllowCredentials は不要。
+// AllowOrigins は環境変数で明示的に許可されたオリジンのみに限定する(ワイルドカード禁止)。
 func CORSMiddleware(allowOrigins []string) gin.HandlerFunc {
 	return cors.New(cors.Config{
 		AllowOrigins:     allowOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-CSRF-Token"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization"},
 		ExposeHeaders:    []string{"Content-Length"},
-		AllowCredentials: true,
+		AllowCredentials: false,
 		MaxAge:           12 * time.Hour,
 	})
 }

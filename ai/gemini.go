@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"golang.org/x/oauth2/google"
@@ -36,7 +37,7 @@ type GeminiClient struct {
 // アプリ起動時に一度だけ呼び出す想定(呼び出し側=main.go)。
 func NewGeminiClient(ctx context.Context, projectID, location, model string) (*GeminiClient, error) {
 	if projectID == "" {
-		return nil, fmt.Errorf("gemini: GCP project ID is required")
+		return nil, fmt.Errorf("gemini: GCP project ID is required (set GEMINI_PROJECT_ID)")
 	}
 	if location == "" {
 		location = "us-central1"
@@ -168,5 +169,10 @@ func (c *GeminiClient) send(ctx context.Context, reqBody generateContentRequest)
 		return "", fmt.Errorf("gemini: empty response from model")
 	}
 
-	return parsed.Candidates[0].Content.Parts[0].Text, nil
+	// 複数パートに分かれて返る場合があるため、テキストを連結する。
+	var sb strings.Builder
+	for _, part := range parsed.Candidates[0].Content.Parts {
+		sb.WriteString(part.Text)
+	}
+	return strings.TrimSpace(sb.String()), nil
 }

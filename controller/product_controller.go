@@ -1,12 +1,11 @@
 package controller
 
 import (
-	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
 	"hackathon-backend/dao"
-	"hackathon-backend/middleware"
 	"hackathon-backend/model"
 	"hackathon-backend/usecase"
 
@@ -21,48 +20,89 @@ func NewProductController(productUsecase usecase.ProductUsecase) *ProductControl
 	return &ProductController{productUsecase: productUsecase}
 }
 
-type createProductRequest struct {
-	Title       string `json:"title" binding:"required,max=200"`
-	Description string `json:"description"`
-	Price       int    `json:"price" binding:"required,min=0"`
-	Category    string `json:"category"`
-	Condition   string `json:"condition"`
-	ImageURL    string `json:"image_url"`
+// createProductForm は multipart/form-data の出品フォーム。
+// 値の範囲チェックはusecase層で行う(ここでは型の変換のみ)。
+type createProductForm struct {
+	Title       string `form:"title"`
+	Description string `form:"description"`
+	Price       int    `form:"price"`
+	Category    string `form:"category"`
+	Condition   string `form:"condition"`
 }
 
-// CreateProduct は商品出品API。
+// readUploadedImage はフォームの "image" ファイルを読み込む。未添付なら nil。
+func readUploadedImage(c *gin.Context) (*usecase.ImageUpload, error) {
+	header, err := c.FormFile("image")
+	if err != nil {
+		return nil, nil // 画像は任意
+	}
+	if header.Size > usecase.MaxImageBytes {
+		return nil, &usecase.ValidationError{Field: "image", Message: "画像は5MB以下にしてください。"}
+	}
+	file, err := header.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, usecase.MaxImageBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	return &usecase.ImageUpload{Data: data}, nil
+}
+
+// CreateProduct は商品出品API(multipart/form-data)。
 func (ctl *ProductController) CreateProduct(c *gin.Context) {
-	sellerID, ok := middleware.CurrentUserID(c)
+	sellerID, ok := requireUserID(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
 
-	var req createProductRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	var form createProductForm
+	if err := c.ShouldBind(&form); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "入力内容の形式が正しくありません。価格は数値で入力してください。", "code": "VALIDATION_ERROR"})
+		return
+	}
+	image, err := readUploadedImage(c)
+	if err != nil {
+		writeUsecaseError(c, err)
 		return
 	}
 
 	product, err := ctl.productUsecase.CreateProduct(c.Request.Context(), sellerID, usecase.CreateProductInput{
-		Title:       req.Title,
-		Description: req.Description,
-		Price:       req.Price,
-		Category:    req.Category,
-		Condition:   req.Condition,
-		ImageURL:    req.ImageURL,
+		Title:       form.Title,
+		Description: form.Description,
+		Price:       form.Price,
+		Category:    form.Category,
+		Condition:   form.Condition,
+		Image:       image,
 	})
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeUsecaseError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, product)
 }
 
-// ListProducts は商品一覧取得API(カテゴリ・キーワード・ページネーション対応)。
+func respondProductList(c *gin.Context, products []model.Product, total int64, page, limit int) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 100 {
+		limit = 20
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"items": products,
+		"total": total,
+		"page":  page,
+		"limit": limit,
+	})
+}
+
+// ListProducts は商品一覧取得API(カテゴリ・キーワード・ページネーション対応)。公開API。
 func (ctl *ProductController) ListProducts(c *gin.Context) {
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	page, limit := parsePaging(c, 20)
 
 	filter := dao.ProductFilter{
 		Category: c.Query("category"),
@@ -71,8 +111,9 @@ func (ctl *ProductController) ListProducts(c *gin.Context) {
 		Page:     page,
 		Limit:    limit,
 	}
-	if c.Query("status") != "" {
-		filter.Status = model.ProductStatus(c.Query("status"))
+	// 公開一覧で指定できるのは on_sale / sold のみ。
+	if s := model.ProductStatus(c.Query("status")); s == model.StatusOnSale || s == model.StatusSold {
+		filter.Status = s
 	}
 	if sellerID := c.Query("seller_id"); sellerID != "" {
 		if id, err := strconv.ParseUint(sellerID, 10, 64); err == nil {
@@ -82,16 +123,40 @@ func (ctl *ProductController) ListProducts(c *gin.Context) {
 
 	products, total, err := ctl.productUsecase.ListProducts(filter)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		writeUsecaseError(c, err)
 		return
 	}
+	respondProductList(c, products, total, page, limit)
+}
 
-	c.JSON(http.StatusOK, gin.H{
-		"items": products,
-		"total": total,
-		"page":  filter.Page,
-		"limit": filter.Limit,
-	})
+// ListMyProducts はログインユーザー自身が出品した商品(売却済み・要確認も含む)を返す。
+func (ctl *ProductController) ListMyProducts(c *gin.Context) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	page, limit := parsePaging(c, 20)
+	products, total, err := ctl.productUsecase.ListMyProducts(userID, page, limit)
+	if err != nil {
+		writeUsecaseError(c, err)
+		return
+	}
+	respondProductList(c, products, total, page, limit)
+}
+
+// ListMyLikedProducts はログインユーザーが「いいね」した商品を返す。
+func (ctl *ProductController) ListMyLikedProducts(c *gin.Context) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	page, limit := parsePaging(c, 20)
+	products, total, err := ctl.productUsecase.ListLikedProducts(userID, page, limit)
+	if err != nil {
+		writeUsecaseError(c, err)
+		return
+	}
+	respondProductList(c, products, total, page, limit)
 }
 
 // GetProduct は商品詳細取得API。
@@ -104,14 +169,27 @@ func (ctl *ProductController) GetProduct(c *gin.Context) {
 
 	product, err := ctl.productUsecase.GetProduct(id)
 	if err != nil {
-		if errors.Is(err, usecase.ErrProductNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "product not found"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		writeUsecaseError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, product)
+}
+
+// GetProductImage は商品画像の実体を返す(<img src>から直接読み込まれる公開API)。
+func (ctl *ProductController) GetProductImage(c *gin.Context) {
+	id, err := parseUintParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid product id"})
+		return
+	}
+	image, err := ctl.productUsecase.GetProductImage(id)
+	if err != nil {
+		writeUsecaseError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "public, max-age=86400")
+	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
+	c.Data(http.StatusOK, image.MimeType, image.Data)
 }
 
 type updateProductRequest struct {
@@ -120,14 +198,12 @@ type updateProductRequest struct {
 	Price       int    `json:"price"`
 	Category    string `json:"category"`
 	Condition   string `json:"condition"`
-	ImageURL    string `json:"image_url"`
 }
 
 // UpdateProduct は出品者本人による商品情報の更新API。
 func (ctl *ProductController) UpdateProduct(c *gin.Context) {
-	sellerID, ok := middleware.CurrentUserID(c)
+	sellerID, ok := requireUserID(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
 	id, err := parseUintParam(c, "id")
@@ -138,7 +214,7 @@ func (ctl *ProductController) UpdateProduct(c *gin.Context) {
 
 	var req updateProductRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "リクエストの形式が正しくありません。", "code": "VALIDATION_ERROR"})
 		return
 	}
 
@@ -148,7 +224,6 @@ func (ctl *ProductController) UpdateProduct(c *gin.Context) {
 		Price:       req.Price,
 		Category:    req.Category,
 		Condition:   req.Condition,
-		ImageURL:    req.ImageURL,
 	})
 	if err != nil {
 		writeUsecaseError(c, err)
@@ -159,9 +234,8 @@ func (ctl *ProductController) UpdateProduct(c *gin.Context) {
 
 // DeleteProduct は出品者本人による商品削除API。
 func (ctl *ProductController) DeleteProduct(c *gin.Context) {
-	sellerID, ok := middleware.CurrentUserID(c)
+	sellerID, ok := requireUserID(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
 	id, err := parseUintParam(c, "id")
@@ -179,9 +253,8 @@ func (ctl *ProductController) DeleteProduct(c *gin.Context) {
 
 // LikeProduct は商品への「いいね」登録API。
 func (ctl *ProductController) LikeProduct(c *gin.Context) {
-	userID, ok := middleware.CurrentUserID(c)
+	userID, ok := requireUserID(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
 	productID, err := parseUintParam(c, "id")
@@ -190,7 +263,7 @@ func (ctl *ProductController) LikeProduct(c *gin.Context) {
 		return
 	}
 	if err := ctl.productUsecase.LikeProduct(userID, productID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		writeUsecaseError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -198,9 +271,8 @@ func (ctl *ProductController) LikeProduct(c *gin.Context) {
 
 // UnlikeProduct は商品への「いいね」解除API。
 func (ctl *ProductController) UnlikeProduct(c *gin.Context) {
-	userID, ok := middleware.CurrentUserID(c)
+	userID, ok := requireUserID(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
 	productID, err := parseUintParam(c, "id")
@@ -209,46 +281,25 @@ func (ctl *ProductController) UnlikeProduct(c *gin.Context) {
 		return
 	}
 	if err := ctl.productUsecase.UnlikeProduct(userID, productID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		writeUsecaseError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
 }
 
-// ListMyLikes はログインユーザーがいいねした商品ID一覧を返す。
+// ListMyLikes はログインユーザーがいいねした商品ID一覧を返す(ハート表示用)。
 func (ctl *ProductController) ListMyLikes(c *gin.Context) {
-	userID, ok := middleware.CurrentUserID(c)
+	userID, ok := requireUserID(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
 	ids, err := ctl.productUsecase.ListLikedProductIDs(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		writeUsecaseError(c, err)
 		return
 	}
+	if ids == nil {
+		ids = []uint{}
+	}
 	c.JSON(http.StatusOK, gin.H{"product_ids": ids})
-}
-
-func writeUsecaseError(c *gin.Context, err error) {
-	switch {
-	case errors.Is(err, usecase.ErrProductNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": "product not found"})
-	case errors.Is(err, usecase.ErrForbidden):
-		c.JSON(http.StatusForbidden, gin.H{"error": "you do not own this resource"})
-	case errors.Is(err, usecase.ErrCannotBuyOwnProduct):
-		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot purchase your own product"})
-	case errors.Is(err, usecase.ErrAlreadyPurchased):
-		c.JSON(http.StatusConflict, gin.H{"error": "product has already been purchased"})
-	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-	}
-}
-
-func parseUintParam(c *gin.Context, name string) (uint, error) {
-	v, err := strconv.ParseUint(c.Param(name), 10, 64)
-	if err != nil {
-		return 0, err
-	}
-	return uint(v), nil
 }

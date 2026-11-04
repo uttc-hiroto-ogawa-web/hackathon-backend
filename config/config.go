@@ -1,13 +1,14 @@
 package config
 
 import (
-	"fmt"
 	"log"
+	"net"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"github.com/joho/godotenv"
 )
 
@@ -18,9 +19,13 @@ type Config struct {
 
 	AllowOrigins []string
 
+	// DB接続。Cloud Run + Cloud SQL では DBSocketPath(/cloudsql/PROJECT:REGION:INSTANCE)を使い、
+	// ローカル開発では DBHost / DBPort(TCP)を使う。
 	DBUser       string
 	DBPassword   string
 	DBSocketPath string
+	DBHost       string
+	DBPort       string
 	DBName       string
 
 	FirebaseCredentialsPath string
@@ -32,7 +37,7 @@ type Config struct {
 	GeminiLocation  string
 	GeminiModel     string
 
-	CSRFSecret               string
+	// SessionInactivityTimeout を超えて操作が無いセッションは401(SESSION_TIMEOUT)で拒否する。
 	SessionInactivityTimeout time.Duration
 }
 
@@ -44,43 +49,65 @@ func Load() *Config {
 	}
 
 	timeoutMinutes, err := strconv.Atoi(getEnv("SESSION_INACTIVITY_TIMEOUT_MINUTES", "30"))
-	if err != nil {
+	if err != nil || timeoutMinutes <= 0 {
 		timeoutMinutes = 30
+	}
+
+	allowOrigins := splitAndTrim(getEnv("ALLOW_ORIGINS", ""))
+	if len(allowOrigins) == 0 {
+		// 空のままだとCORSミドルウェアの初期化がpanicするため、ローカル開発用の既定値を入れる。
+		log.Println("[config] ALLOW_ORIGINS is empty; defaulting to http://localhost:3000")
+		allowOrigins = []string{"http://localhost:3000"}
 	}
 
 	cfg := &Config{
 		Port:    getEnv("PORT", "8080"),
 		GinMode: getEnv("GIN_MODE", "debug"),
 
-		AllowOrigins: splitAndTrim(getEnv("ALLOW_ORIGINS", "")),
+		AllowOrigins: allowOrigins,
 
-		DBUser:       getEnv("DB_USER", "postgres"),
+		DBUser:       getEnv("DB_USER", "root"),
 		DBPassword:   getEnv("DB_PASSWORD", ""),
 		DBSocketPath: getEnv("DB_SOCKET_PATH", ""),
+		DBHost:       getEnv("DB_HOST", "127.0.0.1"),
+		DBPort:       getEnv("DB_PORT", "3306"),
 		DBName:       getEnv("DB_NAME", "hackathon"),
 
-		FirebaseProjectID: getEnv("FIREBASE_PROJECT_ID", ""),
+		FirebaseCredentialsPath: getEnv("FIREBASE_CREDENTIALS_PATH", ""),
+		FirebaseProjectID:       getEnv("FIREBASE_PROJECT_ID", ""),
 
 		GeminiProjectID: getEnv("GEMINI_PROJECT_ID", ""),
 		GeminiLocation:  getEnv("GEMINI_LOCATION", "us-central1"),
 		GeminiModel:     getEnv("GEMINI_MODEL", "gemini-2.5-flash-lite"),
 
-		CSRFSecret:               getEnv("CSRF_SECRET", "insecure-dev-secret-change-me"),
 		SessionInactivityTimeout: time.Duration(timeoutMinutes) * time.Minute,
 	}
 
 	return cfg
 }
 
-// DSN は接続文字列を返す。
-func (c *Config) DSN() string {
-	return fmt.Sprintf(
-		"%s:%s@unix(%s)/%s?parseTime=true&charset=utf8mb4&loc=Local",
-		c.DBUser,
-		c.DBPassword,
-		c.DBSocketPath,
-		c.DBName,
-	)
+// DSN はMySQLの接続文字列を返す。
+// withDatabase=false のときはDB名を含めない(DB未作成の状態で CREATE DATABASE を実行するため)。
+// パスワードに記号が含まれていても壊れないよう、手組みではなくドライバのFormatDSNを使う。
+func (c *Config) DSN(withDatabase bool) string {
+	dc := mysqldriver.NewConfig()
+	dc.User = c.DBUser
+	dc.Passwd = c.DBPassword
+	if c.DBSocketPath != "" {
+		dc.Net = "unix"
+		dc.Addr = c.DBSocketPath
+	} else {
+		dc.Net = "tcp"
+		dc.Addr = net.JoinHostPort(c.DBHost, c.DBPort)
+	}
+	if withDatabase {
+		dc.DBName = c.DBName
+	}
+	dc.ParseTime = true
+	dc.Loc = time.Local
+	dc.Timeout = 10 * time.Second
+	dc.Params = map[string]string{"charset": "utf8mb4"}
+	return dc.FormatDSN()
 }
 
 func getEnv(key, fallback string) string {
@@ -90,11 +117,13 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
+// splitAndTrim はカンマ区切りを分割し、前後の空白と末尾の「/」を除く。
+// (Originは末尾スラッシュ無しで送られるため、「https://example.com/」と書かれていても一致させる。)
 func splitAndTrim(s string) []string {
 	parts := strings.Split(s, ",")
 	result := make([]string, 0, len(parts))
 	for _, p := range parts {
-		p = strings.TrimSpace(p)
+		p = strings.TrimRight(strings.TrimSpace(p), "/")
 		if p != "" {
 			result = append(result, p)
 		}

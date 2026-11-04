@@ -21,3 +21,8 @@ func TestSanitizeText_PlainTextUnchangedContentWise(t *testing.T) {
 	got := util.SanitizeText(input)
 	assert.Equal(t, input, got)
 }
+
+func TestEscapeLike(t *testing.T) {
+	assert.Equal(t, `50\%\_off\\`, util.EscapeLike(`50%_off\`))
+	assert.Equal(t, "abc", util.EscapeLike("abc"))
+}

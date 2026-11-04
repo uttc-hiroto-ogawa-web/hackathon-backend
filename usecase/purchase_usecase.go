@@ -2,17 +2,15 @@ package usecase
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
+	"hackathon-backend/util"
 
 	"gorm.io/gorm"
-)
-
-var (
-	ErrCannotBuyOwnProduct = errors.New("cannot purchase your own product")
-	ErrAlreadyPurchased    = errors.New("product has already been purchased")
+	"gorm.io/gorm/clause"
 )
 
 type PurchaseUsecase interface {
@@ -33,13 +31,18 @@ func NewPurchaseUsecase(db *gorm.DB, productDAO dao.ProductDAO, purchaseDAO dao.
 }
 
 func (u *purchaseUsecase) PurchaseProduct(buyerID, productID uint, shippingAddress string) (*model.Purchase, error) {
+	shippingAddress = strings.TrimSpace(shippingAddress)
+	if !util.IsValidAddress(shippingAddress) {
+		return nil, invalid("shipping_address", "配送先住所は半角英数字と + - * @ のみ、1〜50文字で入力してください。")
+	}
+
 	var purchase *model.Purchase
 
 	// 在庫チェックと更新を1トランザクションにまとめ、二重購入(競合)を防ぐ。
 	err := u.db.Transaction(func(tx *gorm.DB) error {
 		var product model.Product
-		// SELECT ... FOR UPDATE 相当の行ロックをかけて競合購入を防止する。
-		if err := tx.Set("gorm:query_option", "FOR UPDATE").First(&product, productID).Error; err != nil {
+		// SELECT ... FOR UPDATE で行ロックをかけ、同時購入を直列化する(GORM v2の書き方)。
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&product, productID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrProductNotFound
 			}
@@ -49,12 +52,12 @@ func (u *purchaseUsecase) PurchaseProduct(buyerID, productID uint, shippingAddre
 		if product.SellerID == buyerID {
 			return ErrCannotBuyOwnProduct
 		}
-		if product.Status != model.StatusOnSale {
+		if product.IsFlagged || product.Status != model.StatusOnSale {
 			return ErrAlreadyPurchased
 		}
 
-		product.Status = model.StatusSold
-		if err := tx.Save(&product).Error; err != nil {
+		if err := tx.Model(&model.Product{}).Where("id = ?", product.ID).
+			Update("status", model.StatusSold).Error; err != nil {
 			return err
 		}
 
@@ -65,7 +68,7 @@ func (u *purchaseUsecase) PurchaseProduct(buyerID, productID uint, shippingAddre
 			ShippingAddress: shippingAddress,
 			PurchasedAt:     time.Now(),
 		}
-		if err := tx.Create(newPurchase).Error; err != nil {
+		if err := tx.Omit("Product", "Buyer").Create(newPurchase).Error; err != nil {
 			return err
 		}
 

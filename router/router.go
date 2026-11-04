@@ -17,16 +17,18 @@ import (
 
 // NewRouter はレイヤードアーキテクチャの各層(DAO -> Usecase -> Controller)を組み立て、
 // Ginのルーティングを設定して *gin.Engine を返す。
-// geminiClient はADC認証込みで起動時(main.go)に初期化済みのものを受け取る。
+// geminiClient はADC認証込みで起動時(main.go)に初期化済みのもの。初期化に失敗した場合はnilで、
+// その場合AI機能だけが503を返し、他の機能は通常どおり動作する。
 func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client, geminiClient *ai.GeminiClient) *gin.Engine {
-	//setUp
 	gin.SetMode(cfg.GinMode)
 	engine := gin.New()
 	engine.Use(gin.Logger(), gin.Recovery())
+	engine.MaxMultipartMemory = 8 << 20
 
 	// ---- グローバルミドルウェア ----
 	engine.Use(middleware.SecurityHeadersMiddleware())
 	engine.Use(middleware.CORSMiddleware(cfg.AllowOrigins))
+	engine.Use(middleware.BodyLimitMiddleware(8 << 20))
 
 	// ---- DAO層 ----
 	userDAO := dao.NewUserDAO(db)
@@ -40,15 +42,16 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	userUsecase := usecase.NewUserUsecase(userDAO)
 	productUsecase := usecase.NewProductUsecase(productDAO, likeDAO, aiUsecase)
 	purchaseUsecase := usecase.NewPurchaseUsecase(db, productDAO, purchaseDAO)
-	messageUsecase := usecase.NewMessageUsecase(messageDAO, userDAO)
+	messageUsecase := usecase.NewMessageUsecase(messageDAO, userDAO, productDAO)
 
 	// ---- Controller層 ----
-	userController := controller.NewUserController(userUsecase, authClient)
+	userController := controller.NewUserController(userUsecase, cfg.SessionInactivityTimeout)
 	productController := controller.NewProductController(productUsecase)
 	purchaseController := controller.NewPurchaseController(purchaseUsecase)
 	messageController := controller.NewMessageController(messageUsecase)
 	aiController := controller.NewAIController(aiUsecase, productUsecase)
 
+	firebaseOnly := middleware.FirebaseAuthMiddleware(authClient)
 	authMW := middleware.AuthMiddleware(authClient, userDAO, cfg.SessionInactivityTimeout)
 
 	// ---- ヘルスチェック(Cloud Run用) ----
@@ -58,20 +61,29 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 
 	api := engine.Group("/api")
 	{
-		// 認証(ユーザー登録・プロビジョニング): Firebaseトークンの検証のみで、
-		// アプリDBへの登録がまだ済んでいなくても呼び出せる必要があるため、authMWの外に置く。
-		api.POST("/users/sync", userController.SyncUser)
-
-		// 商品閲覧は未ログインでも可能(フリマアプリとして商品一覧・詳細は公開)。
+		// ---- 公開ルート ----
+		api.GET("/users/check-email", userController.CheckEmail)
+		api.GET("/profiles/:id", userController.GetPublicProfile)
 		api.GET("/products", productController.ListProducts)
 		api.GET("/products/:id", productController.GetProduct)
+		api.GET("/products/:id/image", productController.GetProductImage)
 
-		// ---- 認証必須ルート ----
+		// ---- Firebaseトークンのみ検証するルート(アプリDB未登録でも呼べる) ----
+		// 新規登録・ログイン直後の確認・セッション復元は、未登録ユーザーでも到達できる必要がある。
+		fb := api.Group("")
+		fb.Use(firebaseOnly)
+		{
+			fb.POST("/users/register", userController.Register)
+			fb.POST("/users/login", userController.Login)
+			fb.GET("/users/me", userController.GetMe)
+		}
+
+		// ---- 登録済みユーザー必須ルート ----
 		authed := api.Group("")
 		authed.Use(authMW)
 		{
-			authed.GET("/users/me", userController.GetMe)
 			authed.PUT("/users/me", userController.UpdateMe)
+			authed.POST("/users/heartbeat", userController.Heartbeat)
 
 			authed.POST("/products", productController.CreateProduct)
 			authed.PUT("/products/:id", productController.UpdateProduct)
@@ -79,6 +91,8 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 			authed.POST("/products/:id/like", productController.LikeProduct)
 			authed.DELETE("/products/:id/like", productController.UnlikeProduct)
 			authed.GET("/likes/me", productController.ListMyLikes)
+			authed.GET("/me/products", productController.ListMyProducts)
+			authed.GET("/me/liked-products", productController.ListMyLikedProducts)
 
 			authed.POST("/products/:id/purchase", purchaseController.PurchaseProduct)
 			authed.GET("/purchases/me", purchaseController.ListMyPurchases)

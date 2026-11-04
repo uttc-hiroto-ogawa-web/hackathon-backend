@@ -2,9 +2,7 @@ package controller
 
 import (
 	"net/http"
-	"strconv"
 
-	"hackathon-backend/middleware"
 	"hackathon-backend/usecase"
 
 	"github.com/gin-gonic/gin"
@@ -19,28 +17,27 @@ func NewMessageController(messageUsecase usecase.MessageUsecase) *MessageControl
 }
 
 type sendMessageRequest struct {
-	ReceiverID uint   `json:"receiver_id" binding:"required"`
+	ReceiverID uint   `json:"receiver_id"`
 	ProductID  *uint  `json:"product_id"`
-	Content    string `json:"content" binding:"required"`
+	Content    string `json:"content"`
 }
 
 // SendMessage はDM送信API。
 func (ctl *MessageController) SendMessage(c *gin.Context) {
-	senderID, ok := middleware.CurrentUserID(c)
+	senderID, ok := requireUserID(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
 
 	var req sendMessageRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if err := c.ShouldBindJSON(&req); err != nil || req.ReceiverID == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "リクエストの形式が正しくありません。", "code": "VALIDATION_ERROR"})
 		return
 	}
 
 	message, err := ctl.messageUsecase.SendMessage(senderID, req.ReceiverID, req.ProductID, req.Content)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeUsecaseError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, message)
@@ -48,24 +45,22 @@ func (ctl *MessageController) SendMessage(c *gin.Context) {
 
 // ListConversations はDM相手一覧(最新メッセージ・未読数付き)を返す。
 func (ctl *MessageController) ListConversations(c *gin.Context) {
-	userID, ok := middleware.CurrentUserID(c)
+	userID, ok := requireUserID(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
 	summaries, err := ctl.messageUsecase.ListConversations(userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		writeUsecaseError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"items": summaries})
 }
 
-// GetConversation は特定の相手とのメッセージ履歴を返し、あわせて既読化する。
+// GetConversation は特定の相手とのメッセージ履歴(直近分)を返し、あわせて既読化する。
 func (ctl *MessageController) GetConversation(c *gin.Context) {
-	userID, ok := middleware.CurrentUserID(c)
+	userID, ok := requireUserID(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
 	partnerID, err := parseUintParam(c, "userId")
@@ -74,12 +69,11 @@ func (ctl *MessageController) GetConversation(c *gin.Context) {
 		return
 	}
 
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	page, limit := parsePaging(c, 50)
 
 	messages, total, err := ctl.messageUsecase.GetConversation(userID, partnerID, page, limit)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		writeUsecaseError(c, err)
 		return
 	}
 
