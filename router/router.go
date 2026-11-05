@@ -62,7 +62,6 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	api := engine.Group("/api")
 	{
 		// ---- 公開ルート ----
-		api.GET("/users/check-email", userController.CheckEmail)
 		api.GET("/profiles/:id", userController.GetPublicProfile)
 		api.GET("/products", productController.ListProducts)
 		api.GET("/products/:id", productController.GetProduct)

@@ -20,6 +20,34 @@ func TestIsValidUsername(t *testing.T) {
 	assert.False(t, util.IsValidUsername("a'--"))
 }
 
+func TestIsValidUsername_Japanese(t *testing.T) {
+	assert.True(t, util.IsValidUsername("やまだ"))
+	assert.True(t, util.IsValidUsername("山田太郎"))
+	assert.True(t, util.IsValidUsername("山田たろう1"))
+	assert.True(t, util.IsValidUsername("ヤマダタロウ"))       // カタカナ
+	assert.True(t, util.IsValidUsername("ヴィクター"))        // カタカナ(ヴ・長音符)
+	assert.True(t, util.IsValidUsername("らーめん"))         // 長音符
+	assert.True(t, util.IsValidUsername("佐々木"))          // 踊り字
+	assert.True(t, util.IsValidUsername("山田太郎花子一二三四"))   // 10文字ちょうど(全部漢字)
+	assert.False(t, util.IsValidUsername("山田太郎花子一二三四五")) // 11文字
+	// 許可していない文字
+	assert.False(t, util.IsValidUsername("ﾔﾏﾀﾞ"))         // 半角カナは不可
+	assert.False(t, util.IsValidUsername("山田　太郎"))        // 全角スペース
+	assert.False(t, util.IsValidUsername("山田 太郎"))        // 半角スペース
+	assert.False(t, util.IsValidUsername("山田！"))          // 全角記号
+	assert.False(t, util.IsValidUsername("山田😀"))          // 絵文字
+	assert.False(t, util.IsValidUsername("山田\u200b"))     // ゼロ幅スペース(見えない文字)
+	assert.False(t, util.IsValidUsername("か\u3099"))      // 結合文字(濁点)
+	assert.False(t, util.IsValidUsername("\U00020BB7野家")) // BMP外の漢字(𠮷)
+	// HTML / SQL 用の記号は日本語と組み合わせても通らない
+	assert.False(t, util.IsValidUsername("山田<b>"))
+	assert.False(t, util.IsValidUsername("山田'or'1"))
+	assert.False(t, util.IsValidUsername("山田\"x"))
+	assert.False(t, util.IsValidUsername("山田;--"))
+	assert.False(t, util.IsValidUsername("山田\n"))
+	assert.False(t, util.IsValidUsername("山田\xff")) // 不正なUTF-8
+}
+
 func TestIsValidEmailByPolicy(t *testing.T) {
 	assert.True(t, util.IsValidEmailByPolicy("a@b.co"))
 	assert.True(t, util.IsValidEmailByPolicy("user+tag@x.jp"))
@@ -54,6 +82,19 @@ func TestIsValidAddress(t *testing.T) {
 	assert.False(t, util.IsValidAddress(strings.Repeat("a", 51)))
 	assert.False(t, util.IsValidAddress("Tokyo 1"))
 	assert.False(t, util.IsValidAddress("a=1"))
+}
+
+func TestIsValidAddress_Japanese(t *testing.T) {
+	assert.True(t, util.IsValidAddress("東京都渋谷区道玄坂1-2-3"))
+	assert.True(t, util.IsValidAddress("おおさかしきたく"))
+	assert.True(t, util.IsValidAddress("東京都渋谷区ヒカリエビル3F")) // カタカナ
+	assert.True(t, util.IsValidAddress(strings.Repeat("東", 50)))
+	assert.False(t, util.IsValidAddress(strings.Repeat("東", 51)))
+	assert.False(t, util.IsValidAddress("東京都 渋谷区"))        // 空白
+	assert.False(t, util.IsValidAddress("東京都渋谷区<script>")) // HTML
+	assert.False(t, util.IsValidAddress("東京都渋谷区';DROP"))   // SQL
+	assert.False(t, util.IsValidAddress("ﾋﾞﾙ"))            // 半角カナは不可
+	assert.False(t, util.IsValidAddress("東京都渋谷区\u200b1"))  // ゼロ幅スペース
 }
 
 func TestIsValidFuriganaAndName(t *testing.T) {

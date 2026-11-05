@@ -4,6 +4,8 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
@@ -104,9 +106,16 @@ func respondProductList(c *gin.Context, products []model.Product, total int64, p
 func (ctl *ProductController) ListProducts(c *gin.Context) {
 	page, limit := parsePaging(c, 20)
 
+	// 検索キーワードの長さ上限(フロントの入力欄と同じ50文字)。LIKE検索を重くする長大な入力を弾く。
+	keyword := strings.TrimSpace(c.Query("keyword"))
+	if utf8.RuneCountInString(keyword) > 50 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "検索キーワードは50文字以内で入力してください。", "code": "VALIDATION_ERROR", "field": "keyword"})
+		return
+	}
+
 	filter := dao.ProductFilter{
 		Category: c.Query("category"),
-		Keyword:  c.Query("keyword"),
+		Keyword:  keyword,
 		Status:   model.StatusOnSale, // 一覧では販売中の商品のみデフォルト表示
 		Page:     page,
 		Limit:    limit,

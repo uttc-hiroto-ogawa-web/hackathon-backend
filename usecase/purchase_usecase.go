@@ -33,7 +33,7 @@ func NewPurchaseUsecase(db *gorm.DB, productDAO dao.ProductDAO, purchaseDAO dao.
 func (u *purchaseUsecase) PurchaseProduct(buyerID, productID uint, shippingAddress string) (*model.Purchase, error) {
 	shippingAddress = strings.TrimSpace(shippingAddress)
 	if !util.IsValidAddress(shippingAddress) {
-		return nil, invalid("shipping_address", "配送先住所は半角英数字と + - * @ のみ、1〜50文字で入力してください。")
+		return nil, invalid("shipping_address", "配送先住所は半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜50文字で入力してください。")
 	}
 
 	var purchase *model.Purchase

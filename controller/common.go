@@ -46,8 +46,6 @@ func writeUsecaseError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "user is not registered", "code": middleware.CodeUserNotRegistered})
 	case errors.Is(err, usecase.ErrAlreadyRegistered):
 		c.JSON(http.StatusConflict, gin.H{"error": "user is already registered", "code": "USER_ALREADY_REGISTERED"})
-	case errors.Is(err, usecase.ErrEmailTaken):
-		c.JSON(http.StatusConflict, gin.H{"error": "このメールアドレスは既に登録されています。", "code": "EMAIL_ALREADY_REGISTERED", "field": "email"})
 	case errors.Is(err, usecase.ErrSessionTimeout):
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "session expired due to inactivity", "code": middleware.CodeSessionTimeout})
 	case errors.Is(err, usecase.ErrUserNotFound):

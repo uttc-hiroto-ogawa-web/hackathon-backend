@@ -153,6 +153,53 @@ func migrateSchema(db *gorm.DB) error {
 		}
 		log.Printf("[db] added column users.%s", col.field)
 	}
+	return relaxUserEmailUniqueness(db)
+}
+
+// relaxUserEmailUniqueness は、旧バージョンで作られた users.email のUNIQUE制約を外し、通常のインデックスにする。
+//
+// 「既にアカウントがあるか」はFirebaseユーザー(firebase_uid)のプロフィール登録有無で判断する方針のため、
+// メールアドレスのUNIQUE制約があると、過去のテストデータや作り直したFirebaseアカウントの古い行が残っている
+// だけで新規登録が失敗してしまう。(メールアドレスの一意性はFirebase Authenticationが保証する)
+func relaxUserEmailUniqueness(db *gorm.DB) error {
+	var uniqueIndexes []string
+	err := db.Raw(`
+		SELECT INDEX_NAME
+		FROM information_schema.STATISTICS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users'
+		GROUP BY INDEX_NAME
+		HAVING COUNT(*) = 1
+		   AND MAX(COLUMN_NAME) = 'email'
+		   AND MAX(NON_UNIQUE) = 0
+		   AND INDEX_NAME <> 'PRIMARY'`).Scan(&uniqueIndexes).Error
+	if err != nil {
+		return fmt.Errorf("inspect users email indexes: %w", err)
+	}
+	for _, name := range uniqueIndexes {
+		if !dbNameRe.MatchString(name) { // 識別子として安全な名前だけを扱う
+			return fmt.Errorf("unexpected index name %q", name)
+		}
+		if err := db.Exec("ALTER TABLE users DROP INDEX `" + name + "`").Error; err != nil {
+			return fmt.Errorf("drop unique index %s: %w", name, err)
+		}
+		log.Printf("[db] dropped unique index users.%s (email is no longer unique)", name)
+	}
+
+	var remaining int64
+	err = db.Raw(`
+		SELECT COUNT(DISTINCT INDEX_NAME)
+		FROM information_schema.STATISTICS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'email'`).
+		Scan(&remaining).Error
+	if err != nil {
+		return fmt.Errorf("inspect users email indexes: %w", err)
+	}
+	if remaining == 0 {
+		if err := db.Exec("CREATE INDEX idx_users_email ON users (email)").Error; err != nil {
+			return fmt.Errorf("create index idx_users_email: %w", err)
+		}
+		log.Printf("[db] created index users.idx_users_email")
+	}
 	return nil
 }
 

@@ -15,7 +15,6 @@ type UserDAO interface {
 	Create(user *model.User) error
 	FindByFirebaseUID(uid string) (*model.User, error)
 	FindByID(id uint) (*model.User, error)
-	FindByEmail(email string) (*model.User, error)
 	Update(user *model.User) error
 	UpdateLastLogin(id uint) error
 	UpdateLastActive(id uint) error
@@ -47,10 +46,6 @@ func (d *userDAO) findOne(query string, arg interface{}) (*model.User, error) {
 
 func (d *userDAO) FindByFirebaseUID(uid string) (*model.User, error) {
 	return d.findOne("firebase_uid = ?", uid)
-}
-
-func (d *userDAO) FindByEmail(email string) (*model.User, error) {
-	return d.findOne("email = ?", email)
 }
 
 func (d *userDAO) FindByID(id uint) (*model.User, error) {

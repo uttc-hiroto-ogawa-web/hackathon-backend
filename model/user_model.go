@@ -10,7 +10,7 @@ import "time"
 type User struct {
 	ID          uint       `gorm:"primaryKey" json:"id"`
 	FirebaseUID string     `gorm:"uniqueIndex;size:128;not null" json:"-"`
-	Email       string     `gorm:"uniqueIndex;size:255;not null" json:"email"`
+	Email       string     `gorm:"index;size:255;not null" json:"email"`
 	Username    string     `gorm:"size:10;not null;default:''" json:"username"`
 	Name        string     `gorm:"size:100;not null;default:''" json:"name"`
 	Furigana    string     `gorm:"size:100;not null;default:''" json:"furigana"`

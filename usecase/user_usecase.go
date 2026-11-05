@@ -42,7 +42,6 @@ type UserUsecase interface {
 	Login(firebaseUID string) (*model.User, error)
 	// GetBySession は既存セッションでのプロフィール取得。非アクティブ超過なら ErrSessionTimeout。
 	GetBySession(firebaseUID string, timeout time.Duration) (*model.User, error)
-	CheckEmailAvailable(email string) (bool, error)
 	GetProfile(userID uint) (*model.User, error)
 	GetPublicProfile(userID uint) (*model.PublicUser, error)
 	UpdateProfile(userID uint, in UpdateProfileInput) (*model.User, error)
@@ -81,7 +80,7 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 	address := strings.TrimSpace(in.Address)
 
 	if !util.IsValidUsername(username) {
-		return nil, invalid("username", "ユーザー名は半角英数字と + - * @ のみ、1〜10文字で入力してください。")
+		return nil, invalid("username", "ユーザー名は半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜10文字で入力してください。")
 	}
 	if !util.IsValidName(name) {
 		return nil, invalid("name", "名前は50文字以内で入力してください(< > & \" ' は使用できません)。")
@@ -93,22 +92,19 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 		return nil, invalid("age", "年齢は10〜150の数値で入力してください。")
 	}
 	if !util.IsValidAddress(address) {
-		return nil, invalid("address", "住所は半角英数字と + - * @ のみ、1〜50文字で入力してください。")
+		return nil, invalid("address", "住所は半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜50文字で入力してください。")
 	}
 
+	// 「既にアカウントがあるか」は、このFirebaseユーザーのプロフィールが登録済みか(usersに行があるか)で判断する。
+	// メールアドレスがDBにあるかどうかでは判断しない。メールアドレスの一意性はFirebase Authentication
+	// (1メールアドレス=1アカウント)が保証しており、過去のテストデータや作り直したFirebaseアカウントの
+	// 古い行が残っていても、新しいアカウントの登録を妨げないようにするため。
 	existing, err := u.userDAO.FindByFirebaseUID(in.FirebaseUID)
 	if err != nil {
 		return nil, err
 	}
 	if existing != nil {
 		return nil, ErrAlreadyRegistered
-	}
-	byEmail, err := u.userDAO.FindByEmail(email)
-	if err != nil {
-		return nil, err
-	}
-	if byEmail != nil {
-		return nil, ErrEmailTaken
 	}
 
 	user := &model.User{
@@ -122,8 +118,9 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 		AvatarURL:   in.AvatarURL,
 	}
 	if err := u.userDAO.Create(user); err != nil {
+		// 同じユーザーによる同時リクエストで、firebase_uidの一意制約に当たった場合
 		if isDuplicateKeyError(err) {
-			return nil, ErrEmailTaken
+			return nil, ErrAlreadyRegistered
 		}
 		return nil, err
 	}
@@ -160,18 +157,6 @@ func (u *userUsecase) GetBySession(firebaseUID string, timeout time.Duration) (*
 	}
 	_ = u.userDAO.UpdateLastActive(user.ID)
 	return user, nil
-}
-
-func (u *userUsecase) CheckEmailAvailable(email string) (bool, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	if !util.IsValidEmailFormat(email) {
-		return false, invalid("email", "メールアドレスの形式が正しくありません。")
-	}
-	existing, err := u.userDAO.FindByEmail(email)
-	if err != nil {
-		return false, err
-	}
-	return existing == nil, nil
 }
 
 func (u *userUsecase) GetProfile(userID uint) (*model.User, error) {
@@ -223,7 +208,7 @@ func (u *userUsecase) UpdateProfile(userID uint, in UpdateProfileInput) (*model.
 	if in.Address != nil {
 		address := strings.TrimSpace(*in.Address)
 		if !util.IsValidAddress(address) {
-			return nil, invalid("address", "住所は半角英数字と + - * @ のみ、1〜50文字で入力してください。")
+			return nil, invalid("address", "住所は半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜50文字で入力してください。")
 		}
 		user.Address = address
 	}

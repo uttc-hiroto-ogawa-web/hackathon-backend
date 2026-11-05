@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_users_firebase_uid (firebase_uid),
-    UNIQUE KEY uq_users_email (email)
+    INDEX idx_users_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 

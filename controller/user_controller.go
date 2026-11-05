@@ -96,16 +96,6 @@ func (ctl *UserController) GetMe(c *gin.Context) {
 	c.JSON(http.StatusOK, user)
 }
 
-// CheckEmail は新規登録フォームでのメールアドレス重複チェック。
-func (ctl *UserController) CheckEmail(c *gin.Context) {
-	available, err := ctl.userUsecase.CheckEmailAvailable(c.Query("email"))
-	if err != nil {
-		writeUsecaseError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"available": available})
-}
-
 // Heartbeat は画面操作が続いている間、フロントエンドが定期的に呼んで最終アクティブ時刻を延長する。
 // (AuthMiddlewareが最終アクティブ時刻を更新するため、ここでは何もしない)
 func (ctl *UserController) Heartbeat(c *gin.Context) {

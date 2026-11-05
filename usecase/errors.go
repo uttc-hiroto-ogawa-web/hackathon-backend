@@ -7,7 +7,6 @@ var (
 	ErrUserNotFound        = errors.New("user not found")
 	ErrUserNotRegistered   = errors.New("user is not registered")
 	ErrAlreadyRegistered   = errors.New("user is already registered")
-	ErrEmailTaken          = errors.New("email is already registered")
 	ErrSessionTimeout      = errors.New("session expired due to inactivity")
 	ErrProductNotFound     = errors.New("product not found")
 	ErrForbidden           = errors.New("forbidden: not the owner of this resource")
