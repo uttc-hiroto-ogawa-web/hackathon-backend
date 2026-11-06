@@ -51,6 +51,7 @@ func validRegisterInput(uid, email string) usecase.RegisterInput {
 		FirebaseUID: uid,
 		Email:       email,
 		Provider:    "password",
+		HasPassword: true,
 		Username:    "山田たろう1",
 		Name:        "山田 太郎",
 		Furigana:    "ヤマダタロウ",
@@ -106,4 +107,29 @@ func TestRegister_RejectsUnsafeCharacters(t *testing.T) {
 		require.True(t, errors.As(err, &ve), field)
 		assert.Equal(t, field, ve.Field)
 	}
+}
+
+// Googleでサインインしたユーザーでも、パスワード未設定のままでは登録できない。
+func TestRegister_GoogleWithoutPassword_Rejected(t *testing.T) {
+	uc := usecase.NewUserUsecase(&fakeUserDAO{})
+	in := validRegisterInput("uid-g", "taro@gmail.com")
+	in.Provider = "google.com"
+	in.HasPassword = false
+
+	_, err := uc.Register(in)
+
+	var ve *usecase.ValidationError
+	require.True(t, errors.As(err, &ve))
+	assert.Equal(t, "password", ve.Field)
+}
+
+func TestRegister_GoogleWithPassword_Success(t *testing.T) {
+	uc := usecase.NewUserUsecase(&fakeUserDAO{})
+	in := validRegisterInput("uid-g", "a-very-long-google-address@gmail.com") // Googleのメールは文字数・文字種の制限対象外
+	in.Provider = "google.com"
+	in.HasPassword = true
+
+	user, err := uc.Register(in)
+	require.NoError(t, err)
+	assert.Equal(t, "a-very-long-google-address@gmail.com", user.Email)
 }

@@ -15,8 +15,11 @@ import (
 type RegisterInput struct {
 	FirebaseUID string
 	Email       string
-	Provider    string // "password" / "google.com" / "apple.com" など
+	Provider    string // "password" / "google.com" など
 	AvatarURL   string
+	// HasPassword は、このFirebaseユーザーにメール/パスワード認証が設定済みか(検証済みトークンから判定した値)。
+	// Googleで認証した場合も、パスワードの設定を登録の必須条件にする。
+	HasPassword bool
 
 	Username string
 	Name     string
@@ -61,6 +64,11 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 		return nil, invalid("firebase_uid", "firebase uid is required")
 	}
 
+	// Googleでサインインした場合も、パスワードが未設定なら登録させない(フロントを迂回されても拒否する)。
+	if !in.HasPassword {
+		return nil, invalid("password", "パスワードの設定が必要です。パスワードを設定してから登録してください。")
+	}
+
 	email := strings.ToLower(strings.TrimSpace(in.Email))
 	if email == "" {
 		return nil, invalid("email", "メールアドレスを取得できませんでした。別の方法でログインしてください。")
@@ -69,7 +77,7 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 		return nil, invalid("email", "メールアドレスの形式が正しくありません。")
 	}
 	// メール/パスワード登録のときだけ、ユーザーが自分で入力した値なので要件の文字種・長さを適用する。
-	// Google/Appleは認証済みの値をそのまま使う。
+	// Googleは認証済みの値をそのまま使う。
 	if in.Provider == "password" && !util.IsValidEmailByPolicy(email) {
 		return nil, invalid("email", "メールアドレスは半角英数字と + - * @ . のみ、20文字以内で入力してください。")
 	}

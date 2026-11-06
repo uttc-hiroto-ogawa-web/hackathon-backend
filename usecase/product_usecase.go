@@ -262,6 +262,10 @@ func (u *productUsecase) UpdateProduct(ctx context.Context, id, sellerID uint, i
 	if product.SellerID != sellerID {
 		return nil, ErrForbidden
 	}
+	// 購入済みの商品は、購入者との取引内容が変わってしまうため編集できない
+	if product.Status == model.StatusSold {
+		return nil, ErrProductSold
+	}
 
 	if t := strings.TrimSpace(input.Title); t != "" {
 		if err := validateTitle(t); err != nil {
@@ -313,6 +317,10 @@ func (u *productUsecase) DeleteProduct(id, sellerID uint) error {
 	}
 	if product.SellerID != sellerID {
 		return ErrForbidden
+	}
+	// 購入済みの商品を消すと、DBの外部キー(ON DELETE CASCADE)で購入者の購入履歴まで消えてしまうため禁止する
+	if product.Status == model.StatusSold {
+		return ErrProductSold
 	}
 	return u.productDAO.Delete(id)
 }

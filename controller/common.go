@@ -56,8 +56,12 @@ func writeUsecaseError(c *gin.Context, err error) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "you do not own this resource"})
 	case errors.Is(err, usecase.ErrCannotBuyOwnProduct):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot purchase your own product"})
-	case errors.Is(err, usecase.ErrAlreadyPurchased), errors.Is(err, usecase.ErrProductNotOnSale):
-		c.JSON(http.StatusConflict, gin.H{"error": "product is not available for sale"})
+	case errors.Is(err, usecase.ErrAlreadyPurchased):
+		c.JSON(http.StatusConflict, gin.H{"error": "この商品はすでに購入されています。", "code": "PRODUCT_ALREADY_PURCHASED"})
+	case errors.Is(err, usecase.ErrProductNotOnSale):
+		c.JSON(http.StatusConflict, gin.H{"error": "この商品は現在購入できません。", "code": "PRODUCT_NOT_ON_SALE"})
+	case errors.Is(err, usecase.ErrProductSold):
+		c.JSON(http.StatusConflict, gin.H{"error": "購入済みの商品は変更・削除できません。", "code": "PRODUCT_SOLD"})
 	case errors.Is(err, usecase.ErrAIUnavailable):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "AI機能は現在利用できません。"})
 	default:

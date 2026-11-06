@@ -52,8 +52,13 @@ func (u *purchaseUsecase) PurchaseProduct(buyerID, productID uint, shippingAddre
 		if product.SellerID == buyerID {
 			return ErrCannotBuyOwnProduct
 		}
-		if product.IsFlagged || product.Status != model.StatusOnSale {
+		// 購入済み(sold)と、それ以外の購入不可(審査で非公開など)を区別して返す。
+		// ロック取得後の状態で判定するため、同時に2人が購入しても成功するのは1人だけ。
+		if product.Status == model.StatusSold {
 			return ErrAlreadyPurchased
+		}
+		if product.IsFlagged || product.Status != model.StatusOnSale {
+			return ErrProductNotOnSale
 		}
 
 		if err := tx.Model(&model.Product{}).Where("id = ?", product.ID).

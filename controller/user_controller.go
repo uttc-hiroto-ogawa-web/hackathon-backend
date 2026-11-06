@@ -27,7 +27,7 @@ type registerRequest struct {
 	Address  string `json:"address"`
 }
 
-// Register は新規登録API。Firebaseで認証済み(GoogleやApple、メール/パスワード)で
+// Register は新規登録API。Firebaseで認証済み(Googleまたはメール/パスワード)で
 // アプリDBに未登録のユーザーが、プロフィールを入力して登録する。
 // メールアドレスはクライアントの入力ではなく、検証済みトークンの値を使う。
 func (ctl *UserController) Register(c *gin.Context) {
@@ -43,6 +43,10 @@ func (ctl *UserController) Register(c *gin.Context) {
 		return
 	}
 
+	// IDトークンの firebase.identities に "email" があれば、メール/パスワード認証が設定済み。
+	// (Googleでサインインしたユーザーが、パスワードを追加リンクした後はここに現れる)
+	_, hasPassword := token.Firebase.Identities["email"]
+
 	email, _ := token.Claims["email"].(string)
 	picture, _ := token.Claims["picture"].(string)
 
@@ -51,6 +55,7 @@ func (ctl *UserController) Register(c *gin.Context) {
 		Email:       email,
 		Provider:    token.Firebase.SignInProvider,
 		AvatarURL:   picture,
+		HasPassword: hasPassword,
 		Username:    req.Username,
 		Name:        req.Name,
 		Furigana:    req.Furigana,

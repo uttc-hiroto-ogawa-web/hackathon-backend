@@ -13,6 +13,7 @@ var (
 	ErrProductNotOnSale    = errors.New("product is not available for sale")
 	ErrCannotBuyOwnProduct = errors.New("cannot purchase your own product")
 	ErrAlreadyPurchased    = errors.New("product has already been purchased")
+	ErrProductSold         = errors.New("sold products cannot be modified")
 	ErrAIUnavailable       = errors.New("AI service is not available")
 )
 
