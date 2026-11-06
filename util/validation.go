@@ -1,6 +1,7 @@
 package util
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -30,22 +31,36 @@ const (
 var (
 	usernameRe = regexp.MustCompile(`^[` + usernameChars + `]{1,10}$`)
 	// メールアドレスは「.」(ドメイン区切り)が無いと成立しないため、要件の許可文字に「.」のみ追加している。
-	emailCharsRe  = regexp.MustCompile(`^[A-Za-z0-9+\-*@.]{1,20}$`)
+	emailCharsRe  = regexp.MustCompile(`^[A-Za-z0-9+\-*@.]{1,254}$`)
 	emailFormatRe = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
 	addressRe     = regexp.MustCompile(`^[` + addressChars + `]{1,50}$`)
-	furiganaRe    = regexp.MustCompile(`^[\x{30A1}-\x{30F6}\x{30FC}]{1,50}$`)
-	passwordRe    = regexp.MustCompile(`^[A-Za-z0-9+\-*@]{10,30}$`)
+	// フリガナ: 全角カタカナと長音符。姓と名の間に空白(半角・全角)を入れられる(前後の空白は不可。呼び出し側でTrimする)。
+	furiganaRe = regexp.MustCompile(`^[\x{30A1}-\x{30F6}\x{30FC} \x{3000}]{1,50}$`)
+	passwordRe = regexp.MustCompile(`^[A-Za-z0-9+\-*@]{10,30}$`)
 )
 
 // IsValidUsername: 半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜10文字。
 func IsValidUsername(s string) bool { return usernameRe.MatchString(s) }
 
-// IsValidEmailFormat: メールアドレスとして最低限の形式(1つの@とドメインの.)を満たすか。
+// メールアドレスの長さの上限。RFC 5321 / 5322 の規定に合わせる。
+//   - 全体 254文字(DBのusers.emailはVARCHAR(255)なので収まる)
+//   - @より前(ローカル部) 64文字
+const (
+	maxEmailLength    = 254
+	maxEmailLocalPart = 64
+)
+
+// IsValidEmailFormat: メールアドレスとして最低限の形式(1つの@とドメインの.)と、RFCの長さ上限
+// (全体254文字・@より前64文字)を満たすか。Google認証のメールアドレスを含め、全ての登録に適用する。
 func IsValidEmailFormat(s string) bool {
-	return len(s) <= 255 && strings.Count(s, "@") == 1 && emailFormatRe.MatchString(s)
+	if len(s) > maxEmailLength || strings.Count(s, "@") != 1 || !emailFormatRe.MatchString(s) {
+		return false
+	}
+	return strings.Index(s, "@") <= maxEmailLocalPart
 }
 
-// IsValidEmailByPolicy: 形式に加え、許可文字・1〜20文字の要件を満たすか(メール/パスワード登録時に適用)。
+// IsValidEmailByPolicy: 形式に加え、許可文字(半角英数字と + - * @ .)の要件を満たすか。
+// 長さは IsValidEmailFormat のRFC上限(254文字)。メール/パスワード登録(ユーザーが入力した値)に適用する。
 func IsValidEmailByPolicy(s string) bool {
 	return IsValidEmailFormat(s) && emailCharsRe.MatchString(s)
 }
@@ -53,24 +68,55 @@ func IsValidEmailByPolicy(s string) bool {
 // IsValidAddress: 半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜50文字。
 func IsValidAddress(s string) bool { return addressRe.MatchString(s) }
 
-// IsValidFurigana: 全角カタカナ(長音含む)のみ、1〜50文字。
-func IsValidFurigana(s string) bool { return furiganaRe.MatchString(s) }
+// IsValidFurigana: 全角カタカナ(長音含む)と、姓名の間の空白のみ、1〜50文字。前後に空白は付けられない。
+func IsValidFurigana(s string) bool {
+	return strings.TrimSpace(s) == s && furiganaRe.MatchString(s)
+}
 
 // IsValidAge: 10〜150。
 func IsValidAge(age int) bool { return age >= 10 && age <= 150 }
 
-// IsValidName: 1〜50文字で、制御文字およびHTML/SQLで特別な意味を持つ記号( < > & " ' ` \ )を含まない。
+// IsValidName: 1〜50文字(前後に空白なし)。
+//
+// 使えるのは「印字できる文字」(文字・結合記号・数字・句読点・記号。unicode.IsPrint)と、姓名の間の
+// 半角/全角空白だけ。ゼロ幅スペース、双方向制御文字(U+202Eなど)、制御文字、私用領域、不正なUTF-8は、
+// 画面上に見えないまま他人になりすます(表示を乱す)のに使えるため通さない。
+// さらに、HTML/SQLで特別な意味を持つ記号( < > & " ' ` \ )も通さない。
 func IsValidName(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
 	n := utf8.RuneCountInString(s)
 	if n < 1 || n > 50 || strings.TrimSpace(s) != s {
 		return false
 	}
 	for _, r := range s {
-		if unicode.IsControl(r) || strings.ContainsRune("<>&\"'`\\", r) {
+		if r == '\u3000' { // 全角空白
+			continue
+		}
+		if !unicode.IsPrint(r) || strings.ContainsRune("<>&\"'`\\", r) {
 			return false
 		}
 	}
 	return true
+}
+
+// IsValidAvatarURL: アバター画像のURL。空(未設定)か、https のURL(512文字以内、空白・制御文字なし、ユーザー情報なし)のみ。
+// javascript: や data: などのスキームを通さない(画像やリンクのURLとして使われたときのXSS対策)。
+func IsValidAvatarURL(s string) bool {
+	if s == "" {
+		return true
+	}
+	if len(s) > 512 || !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
 }
 
 // IsValidPassword: 10〜30文字、許可文字のみ、かつ「英字・数字・記号」のうち2種類以上を使用。

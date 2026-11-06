@@ -125,11 +125,59 @@ func TestRegister_GoogleWithoutPassword_Rejected(t *testing.T) {
 
 func TestRegister_GoogleWithPassword_Success(t *testing.T) {
 	uc := usecase.NewUserUsecase(&fakeUserDAO{})
-	in := validRegisterInput("uid-g", "a-very-long-google-address@gmail.com") // Googleのメールは文字数・文字種の制限対象外
+	in := validRegisterInput("uid-g", "taro_yamada@gmail.com") // Googleのメールは文字種の制限対象外
 	in.Provider = "google.com"
+	in.HasGoogle = true
 	in.HasPassword = true
 
 	user, err := uc.Register(in)
 	require.NoError(t, err)
-	assert.Equal(t, "a-very-long-google-address@gmail.com", user.Email)
+	assert.Equal(t, "taro_yamada@gmail.com", user.Email)
+}
+
+// 今回の不具合の回帰テスト: Googleが紐づくアカウントは、パスワードでサインインしている(Provider=password)
+// ときでも、Google認証のメールアドレスに「許可文字のみ」の入力ルールを適用しない。
+func TestRegister_GoogleLinkedAccountSignedInWithPassword_EmailPolicyNotApplied(t *testing.T) {
+	uc := usecase.NewUserUsecase(&fakeUserDAO{})
+	in := validRegisterInput("uid-g2", "taro_yamada+shop@gmail.com") // Googleのメールは許可文字の制限対象外(_ を含む)
+	in.Provider = "password"
+	in.HasGoogle = true
+	in.HasPassword = true
+
+	_, err := uc.Register(in)
+	require.NoError(t, err)
+}
+
+// メール/パスワードだけのアカウント(ユーザーが入力したメールアドレス)には、入力ルールを適用する。
+func TestRegister_PasswordOnlyAccount_EmailPolicyApplied(t *testing.T) {
+	uc := usecase.NewUserUsecase(&fakeUserDAO{})
+	in := validRegisterInput("uid-p", "taro_yamada@example.com") // 許可文字外(_)
+	in.Provider = "password"
+	in.HasGoogle = false
+
+	_, err := uc.Register(in)
+
+	var ve *usecase.ValidationError
+	require.True(t, errors.As(err, &ve))
+	assert.Equal(t, "email", ve.Field)
+}
+
+func TestRegister_DropsUnsafeAvatarURL(t *testing.T) {
+	uc := usecase.NewUserUsecase(&fakeUserDAO{})
+	in := validRegisterInput("uid-a", "taro@example.com")
+	in.AvatarURL = "javascript:alert(1)"
+
+	user, err := uc.Register(in)
+	require.NoError(t, err)
+	assert.Equal(t, "", user.AvatarURL)
+}
+
+func TestRegister_FuriganaWithSpaceAndNameWithSpace(t *testing.T) {
+	uc := usecase.NewUserUsecase(&fakeUserDAO{})
+	in := validRegisterInput("uid-f", "taro@example.com")
+	in.Name = "山田 太郎"
+	in.Furigana = "ヤマダ タロウ"
+
+	_, err := uc.Register(in)
+	require.NoError(t, err)
 }

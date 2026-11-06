@@ -105,6 +105,9 @@ func validateTitle(title string) error {
 }
 
 func validateDescription(desc string) error {
+	if utf8.RuneCountInString(desc) < 1 {
+		return invalid("description", "商品説明を入力してください。")
+	}
 	if utf8.RuneCountInString(desc) > maxDescriptionRune {
 		return invalid("description", "商品説明は2000文字以内で入力してください。")
 	}

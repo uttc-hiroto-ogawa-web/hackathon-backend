@@ -46,6 +46,8 @@ func (ctl *UserController) Register(c *gin.Context) {
 	// IDトークンの firebase.identities に "email" があれば、メール/パスワード認証が設定済み。
 	// (Googleでサインインしたユーザーが、パスワードを追加リンクした後はここに現れる)
 	_, hasPassword := token.Firebase.Identities["email"]
+	// Google認証が紐づいているか。メールアドレスの入力ルールを適用するかの判定に使う。
+	_, hasGoogle := token.Firebase.Identities["google.com"]
 
 	email, _ := token.Claims["email"].(string)
 	picture, _ := token.Claims["picture"].(string)
@@ -56,6 +58,7 @@ func (ctl *UserController) Register(c *gin.Context) {
 		Provider:    token.Firebase.SignInProvider,
 		AvatarURL:   picture,
 		HasPassword: hasPassword,
+		HasGoogle:   hasGoogle,
 		Username:    req.Username,
 		Name:        req.Name,
 		Furigana:    req.Furigana,

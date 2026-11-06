@@ -3,7 +3,6 @@ package usecase
 import (
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
@@ -15,8 +14,14 @@ import (
 type RegisterInput struct {
 	FirebaseUID string
 	Email       string
-	Provider    string // "password" / "google.com" など
-	AvatarURL   string
+	Provider    string // サインインに使った方法("password" / "google.com" など)。参考情報で、判定には使わない
+	// HasGoogle は、このFirebaseユーザーにGoogle認証が紐づいているか(検証済みトークンから判定した値)。
+	// Google認証のメールアドレスはGoogleが検証済みの値で、ユーザーが入力したものではないため、
+	// 「許可文字のみ」などの入力ルールは適用しない(RFCの長さ上限だけは全てのメールアドレスに適用する)。
+	// (サインインに使った方法ではなく「アカウントにGoogleが紐づくか」で判定する。Googleのアカウントが
+	// パスワードでログインしても、同じ扱いになる)
+	HasGoogle bool
+	AvatarURL string
 	// HasPassword は、このFirebaseユーザーにメール/パスワード認証が設定済みか(検証済みトークンから判定した値)。
 	// Googleで認証した場合も、パスワードの設定を登録の必須条件にする。
 	HasPassword bool
@@ -76,10 +81,10 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 	if !util.IsValidEmailFormat(email) {
 		return nil, invalid("email", "メールアドレスの形式が正しくありません。")
 	}
-	// メール/パスワード登録のときだけ、ユーザーが自分で入力した値なので要件の文字種・長さを適用する。
-	// Googleは認証済みの値をそのまま使う。
-	if in.Provider == "password" && !util.IsValidEmailByPolicy(email) {
-		return nil, invalid("email", "メールアドレスは半角英数字と + - * @ . のみ、20文字以内で入力してください。")
+	// ユーザーが自分で入力したメールアドレス(=Googleが紐づかない、メール/パスワードだけのアカウント)にだけ、
+	// 要件の文字種・長さを適用する。Google認証のメールアドレスは、認証済みの値をそのまま使う。
+	if !in.HasGoogle && !util.IsValidEmailByPolicy(email) {
+		return nil, invalid("email", "メールアドレスは半角英数字と + - * @ . のみ、254文字以内で入力してください。")
 	}
 
 	username := strings.TrimSpace(in.Username)
@@ -91,10 +96,10 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 		return nil, invalid("username", "ユーザー名は半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜10文字で入力してください。")
 	}
 	if !util.IsValidName(name) {
-		return nil, invalid("name", "名前は50文字以内で入力してください(< > & \" ' は使用できません)。")
+		return nil, invalid("name", "名前は50文字以内で入力してください(< > & \" ' ` \\ と、見えない文字・制御文字は使用できません)。")
 	}
 	if !util.IsValidFurigana(furigana) {
-		return nil, invalid("furigana", "フリガナは全角カタカナで50文字以内で入力してください。")
+		return nil, invalid("furigana", "フリガナは全角カタカナ(姓名の間の空白可)で50文字以内で入力してください。")
 	}
 	if !util.IsValidAge(in.Age) {
 		return nil, invalid("age", "年齢は10〜150の数値で入力してください。")
@@ -115,6 +120,12 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 		return nil, ErrAlreadyRegistered
 	}
 
+	// Googleのプロフィール画像URL。https以外や不正な値は保存しない(登録自体は止めない)。
+	avatarURL := strings.TrimSpace(in.AvatarURL)
+	if !util.IsValidAvatarURL(avatarURL) {
+		avatarURL = ""
+	}
+
 	user := &model.User{
 		FirebaseUID: in.FirebaseUID,
 		Email:       email,
@@ -123,7 +134,7 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 		Furigana:    furigana,
 		Age:         in.Age,
 		Address:     address,
-		AvatarURL:   in.AvatarURL,
+		AvatarURL:   avatarURL,
 	}
 	if err := u.userDAO.Create(user); err != nil {
 		// 同じユーザーによる同時リクエストで、firebase_uidの一意制約に当たった場合
@@ -196,14 +207,14 @@ func (u *userUsecase) UpdateProfile(userID uint, in UpdateProfileInput) (*model.
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if !util.IsValidName(name) {
-			return nil, invalid("name", "名前は50文字以内で入力してください(< > & \" ' は使用できません)。")
+			return nil, invalid("name", "名前は50文字以内で入力してください(< > & \" ' ` \\ と、見えない文字・制御文字は使用できません)。")
 		}
 		user.Name = name
 	}
 	if in.Furigana != nil {
 		furigana := strings.TrimSpace(*in.Furigana)
 		if !util.IsValidFurigana(furigana) {
-			return nil, invalid("furigana", "フリガナは全角カタカナで50文字以内で入力してください。")
+			return nil, invalid("furigana", "フリガナは全角カタカナ(姓名の間の空白可)で50文字以内で入力してください。")
 		}
 		user.Furigana = furigana
 	}
@@ -222,8 +233,8 @@ func (u *userUsecase) UpdateProfile(userID uint, in UpdateProfileInput) (*model.
 	}
 	if in.AvatarURL != nil {
 		avatar := strings.TrimSpace(*in.AvatarURL)
-		if utf8.RuneCountInString(avatar) > 512 {
-			return nil, invalid("avatar_url", "アバターURLが長すぎます。")
+		if !util.IsValidAvatarURL(avatar) {
+			return nil, invalid("avatar_url", "アバターURLは https:// から始まる512文字以内のURLを指定してください。")
 		}
 		user.AvatarURL = avatar
 	}
