@@ -77,6 +77,14 @@ func (f *fakeProductDAO) Delete(id uint) error {
 	delete(f.products, id)
 	return nil
 }
+func (f *fakeProductDAO) DeleteUnsold(id uint) (bool, error) {
+	p, ok := f.products[id]
+	if !ok || p.Status == model.StatusSold {
+		return false, nil
+	}
+	delete(f.products, id)
+	return true, nil
+}
 func (f *fakeProductDAO) UpdateStatus(id uint, status model.ProductStatus) error {
 	if p, ok := f.products[id]; ok {
 		p.Status = status
@@ -161,7 +169,7 @@ func TestCreateProduct_Success(t *testing.T) {
 	uc, _ := newUsecase()
 
 	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
-		Title: "テスト商品", Price: 1000, Category: "book",
+		Title: "テスト商品", Description: "説明", Price: 1000, Category: "book",
 	})
 
 	require.NoError(t, err)
@@ -175,7 +183,7 @@ func TestCreateProduct_EscapesHTML(t *testing.T) {
 	uc, _ := newUsecase()
 
 	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
-		Title: "<script>alert(1)</script>", Price: 100,
+		Title: "<script>alert(1)</script>", Description: "説明", Price: 100,
 	})
 
 	require.NoError(t, err)
@@ -186,7 +194,7 @@ func TestCreateProduct_EmptyTitle_ReturnsValidationError(t *testing.T) {
 	uc, _ := newUsecase()
 
 	_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
-		Title: "   ", Price: 100,
+		Title: "   ", Description: "説明", Price: 100,
 	})
 
 	var ve *usecase.ValidationError
@@ -199,7 +207,7 @@ func TestCreateProduct_InvalidPrice_ReturnsError(t *testing.T) {
 
 	for _, price := range []int{-100, 0, 10_000_001} {
 		_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
-			Title: "商品", Price: price,
+			Title: "商品", Description: "説明", Price: price,
 		})
 		assert.Error(t, err, "price=%d", price)
 	}
@@ -209,7 +217,7 @@ func TestCreateProduct_InvalidCategory_ReturnsError(t *testing.T) {
 	uc, _ := newUsecase()
 
 	_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
-		Title: "商品", Price: 100, Category: "'; DROP TABLE products;--",
+		Title: "商品", Description: "説明", Price: 100, Category: "'; DROP TABLE products;--",
 	})
 	assert.Error(t, err)
 }
@@ -218,7 +226,7 @@ func TestCreateProduct_WithImage_StoresImage(t *testing.T) {
 	uc, productDAO := newUsecase()
 
 	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
-		Title: "画像あり", Price: 100,
+		Title: "画像あり", Description: "説明", Price: 100,
 		Image: &usecase.ImageUpload{Data: pngBytes},
 	})
 
@@ -231,7 +239,7 @@ func TestCreateProduct_NonImageFile_Rejected(t *testing.T) {
 	uc, _ := newUsecase()
 
 	_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
-		Title: "偽装", Price: 100,
+		Title: "偽装", Description: "説明", Price: 100,
 		Image: &usecase.ImageUpload{Data: []byte("<html><script>alert(1)</script></html>")},
 	})
 	assert.Error(t, err)
@@ -240,7 +248,7 @@ func TestCreateProduct_NonImageFile_Rejected(t *testing.T) {
 func TestUpdateProduct_ForbiddenForNonOwner(t *testing.T) {
 	uc, _ := newUsecase()
 
-	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{Title: "商品A", Price: 500})
+	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{Title: "商品A", Description: "説明", Price: 500})
 	require.NoError(t, err)
 
 	_, err = uc.UpdateProduct(context.Background(), product.ID, 999, usecase.UpdateProductInput{Title: "改ざん"})
@@ -250,7 +258,7 @@ func TestUpdateProduct_ForbiddenForNonOwner(t *testing.T) {
 func TestLikeAndUnlikeProduct(t *testing.T) {
 	uc, productDAO := newUsecase()
 
-	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{Title: "商品", Price: 100})
+	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{Title: "商品", Description: "説明", Price: 100})
 	require.NoError(t, err)
 
 	require.NoError(t, uc.LikeProduct(2, product.ID))
@@ -272,4 +280,29 @@ func TestLikeAndUnlikeProduct(t *testing.T) {
 func TestLikeProduct_NotFound(t *testing.T) {
 	uc, _ := newUsecase()
 	assert.ErrorIs(t, uc.LikeProduct(1, 9999), usecase.ErrProductNotFound)
+}
+
+func TestDeleteProduct_CancelListing(t *testing.T) {
+	uc, dao := newUsecase()
+	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{Title: "商品A", Description: "説明", Price: 500})
+	require.NoError(t, err)
+
+	// 他人は取り消せない
+	assert.ErrorIs(t, uc.DeleteProduct(product.ID, 2), usecase.ErrForbidden)
+	// 出品者本人は取り消せる
+	require.NoError(t, uc.DeleteProduct(product.ID, 1))
+	_, exists := dao.products[product.ID]
+	assert.False(t, exists)
+	assert.ErrorIs(t, uc.DeleteProduct(product.ID, 1), usecase.ErrProductNotFound)
+}
+
+func TestDeleteProduct_SoldIsRefused(t *testing.T) {
+	uc, dao := newUsecase()
+	product, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{Title: "商品B", Description: "説明", Price: 500})
+	require.NoError(t, err)
+	dao.products[product.ID].Status = model.StatusSold
+
+	assert.ErrorIs(t, uc.DeleteProduct(product.ID, 1), usecase.ErrProductSold)
+	_, exists := dao.products[product.ID]
+	assert.True(t, exists, "売却済みの商品(購入履歴の元)は消えない")
 }

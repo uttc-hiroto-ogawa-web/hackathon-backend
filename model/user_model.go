@@ -22,6 +22,9 @@ type User struct {
 	LastLoginAt *time.Time `json:"last_login_at"`
 	// LastActiveAt は自動ログアウト(非アクティブ検知)判定に使う。
 	LastActiveAt *time.Time `json:"last_active_at"`
+	// SalesSeenAt は、出品者がマイページの「売れた商品」を最後に確認した時刻。
+	// これより後に売れた商品があれば、ヘッダーのマイページ欄に「新着」マークを出す。本人にも返さない。
+	SalesSeenAt *time.Time `json:"-"`
 }
 
 func (User) TableName() string { return "users" }
@@ -37,3 +40,16 @@ type PublicUser struct {
 func (u User) ToPublic() PublicUser {
 	return PublicUser{ID: u.ID, Username: u.Username, AvatarURL: u.AvatarURL}
 }
+
+// UserAvatar はユーザーがアップロードしたプロフィール画像の実体(DBのMEDIUMBLOBに保存)。
+// 配信は GET /api/profiles/:id/avatar。
+type UserAvatar struct {
+	ID        uint      `gorm:"primaryKey" json:"-"`
+	UserID    uint      `gorm:"uniqueIndex;not null" json:"-"`
+	MimeType  string    `gorm:"size:50;not null" json:"-"`
+	Data      []byte    `gorm:"type:mediumblob;not null" json:"-"`
+	CreatedAt time.Time `json:"-"`
+	UpdatedAt time.Time `json:"-"`
+}
+
+func (UserAvatar) TableName() string { return "user_avatars" }

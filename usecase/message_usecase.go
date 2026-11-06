@@ -56,6 +56,10 @@ func (u *messageUsecase) SendMessage(senderID, receiverID uint, productID *uint,
 		if product == nil {
 			return nil, ErrProductNotFound
 		}
+		// 商品への問い合わせは「出品者と、その相手」の間でのみ紐づけられる(無関係な商品を紐づけさせない)
+		if product.SellerID != senderID && product.SellerID != receiverID {
+			return nil, invalid("product_id", "この商品に関するメッセージは送れません。")
+		}
 	}
 
 	message := &model.Message{

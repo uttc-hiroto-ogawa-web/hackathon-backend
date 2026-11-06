@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -34,12 +35,13 @@ type RegisterInput struct {
 }
 
 // UpdateProfileInput はプロフィール更新の入力。nilの項目は変更しない。
+// プロフィール画像のURLはサーバーが決める(クライアントからは受け取らない)。
 type UpdateProfileInput struct {
-	Name      *string
-	Furigana  *string
-	Age       *int
-	Address   *string
-	AvatarURL *string
+	Username *string
+	Name     *string
+	Furigana *string
+	Age      *int
+	Address  *string
 }
 
 type UserUsecase interface {
@@ -54,6 +56,10 @@ type UserUsecase interface {
 	GetPublicProfile(userID uint) (*model.PublicUser, error)
 	UpdateProfile(userID uint, in UpdateProfileInput) (*model.User, error)
 	Touch(userID uint) error
+	// SetAvatar はプロフィール画像をアップロード(新規登録・変更)する。
+	SetAvatar(userID uint, data []byte) (*model.User, error)
+	RemoveAvatar(userID uint) (*model.User, error)
+	GetAvatar(userID uint) (*model.UserAvatar, error)
 }
 
 type userUsecase struct {
@@ -204,6 +210,13 @@ func (u *userUsecase) UpdateProfile(userID uint, in UpdateProfileInput) (*model.
 		return nil, err
 	}
 
+	if in.Username != nil {
+		username := strings.TrimSpace(*in.Username)
+		if !util.IsValidUsername(username) {
+			return nil, invalid("username", "ユーザー名は半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜10文字で入力してください。")
+		}
+		user.Username = username
+	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if !util.IsValidName(name) {
@@ -231,18 +244,47 @@ func (u *userUsecase) UpdateProfile(userID uint, in UpdateProfileInput) (*model.
 		}
 		user.Address = address
 	}
-	if in.AvatarURL != nil {
-		avatar := strings.TrimSpace(*in.AvatarURL)
-		if !util.IsValidAvatarURL(avatar) {
-			return nil, invalid("avatar_url", "アバターURLは https:// から始まる512文字以内のURLを指定してください。")
-		}
-		user.AvatarURL = avatar
-	}
-
 	if err := u.userDAO.Update(user); err != nil {
 		return nil, err
 	}
 	return user, nil
+}
+
+func (u *userUsecase) SetAvatar(userID uint, data []byte) (*model.User, error) {
+	if _, err := u.GetProfile(userID); err != nil {
+		return nil, err
+	}
+	mime, err := DetectImage(data)
+	if err != nil {
+		return nil, err
+	}
+	// ?v= で更新時刻を付け、画像を変更したときにブラウザのキャッシュが使われないようにする
+	url := fmt.Sprintf("/api/profiles/%d/avatar?v=%d", userID, time.Now().Unix())
+	if err := u.userDAO.SaveAvatar(userID, &model.UserAvatar{MimeType: mime, Data: data}, url); err != nil {
+		return nil, err
+	}
+	return u.GetProfile(userID)
+}
+
+func (u *userUsecase) RemoveAvatar(userID uint) (*model.User, error) {
+	if _, err := u.GetProfile(userID); err != nil {
+		return nil, err
+	}
+	if err := u.userDAO.DeleteAvatar(userID); err != nil {
+		return nil, err
+	}
+	return u.GetProfile(userID)
+}
+
+func (u *userUsecase) GetAvatar(userID uint) (*model.UserAvatar, error) {
+	avatar, err := u.userDAO.FindAvatar(userID)
+	if err != nil {
+		return nil, err
+	}
+	if avatar == nil {
+		return nil, ErrUserNotFound
+	}
+	return avatar, nil
 }
 
 func (u *userUsecase) Touch(userID uint) error {

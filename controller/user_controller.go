@@ -125,12 +125,13 @@ func (ctl *UserController) GetPublicProfile(c *gin.Context) {
 	c.JSON(http.StatusOK, pub)
 }
 
+// updateProfileRequest にプロフィール画像は含めない(画像は PUT /users/me/avatar でアップロードする)。
 type updateProfileRequest struct {
-	Name      *string `json:"name"`
-	Furigana  *string `json:"furigana"`
-	Age       *int    `json:"age"`
-	Address   *string `json:"address"`
-	AvatarURL *string `json:"avatar_url"`
+	Username *string `json:"username"`
+	Name     *string `json:"name"`
+	Furigana *string `json:"furigana"`
+	Age      *int    `json:"age"`
+	Address  *string `json:"address"`
 }
 
 // UpdateMe はプロフィールの更新を行う(指定された項目のみ)。
@@ -147,15 +148,70 @@ func (ctl *UserController) UpdateMe(c *gin.Context) {
 	}
 
 	user, err := ctl.userUsecase.UpdateProfile(userID, usecase.UpdateProfileInput{
-		Name:      req.Name,
-		Furigana:  req.Furigana,
-		Age:       req.Age,
-		Address:   req.Address,
-		AvatarURL: req.AvatarURL,
+		Username: req.Username,
+		Name:     req.Name,
+		Furigana: req.Furigana,
+		Age:      req.Age,
+		Address:  req.Address,
 	})
 	if err != nil {
 		writeUsecaseError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, user)
+}
+
+// UploadAvatar はプロフィール画像の登録・変更API(multipart/form-data の "image")。
+func (ctl *UserController) UploadAvatar(c *gin.Context) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	image, err := readUploadedImage(c)
+	if err != nil {
+		writeUsecaseError(c, err)
+		return
+	}
+	if image == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "画像ファイルを選択してください。", "code": "VALIDATION_ERROR", "field": "image"})
+		return
+	}
+	user, err := ctl.userUsecase.SetAvatar(userID, image.Data)
+	if err != nil {
+		writeUsecaseError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, user)
+}
+
+// DeleteAvatar はアップロードしたプロフィール画像を削除する。
+func (ctl *UserController) DeleteAvatar(c *gin.Context) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	user, err := ctl.userUsecase.RemoveAvatar(userID)
+	if err != nil {
+		writeUsecaseError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, user)
+}
+
+// GetAvatar はプロフィール画像の実体を返す(<img src>から読み込まれる公開API)。
+func (ctl *UserController) GetAvatar(c *gin.Context) {
+	id, err := parseUintParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user id"})
+		return
+	}
+	avatar, err := ctl.userUsecase.GetAvatar(id)
+	if err != nil {
+		writeUsecaseError(c, err)
+		return
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "public, max-age=86400")
+	c.Header("Cross-Origin-Resource-Policy", "cross-origin")
+	c.Data(http.StatusOK, avatar.MimeType, avatar.Data)
 }

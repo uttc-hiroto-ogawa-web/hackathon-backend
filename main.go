@@ -143,6 +143,7 @@ func migrateSchema(db *gorm.DB) error {
 		{&model.User{}, "Furigana"},
 		{&model.User{}, "Age"},
 		{&model.User{}, "Address"},
+		{&model.User{}, "SalesSeenAt"},
 	}
 	for _, col := range columns {
 		if migrator.HasColumn(col.model, col.field) {
@@ -237,10 +238,14 @@ func initFirebaseAuth(cfg *config.Config) *firebaseauth.Client {
 func initGeminiClient(cfg *config.Config) *ai.GeminiClient {
 	ctx := context.Background()
 
-	client, err := ai.NewGeminiClient(ctx, cfg.GeminiProjectID, cfg.GeminiLocation, cfg.GeminiModel)
+	client, err := ai.NewGeminiClient(ctx, cfg.GeminiProjectID, cfg.GeminiLocation, cfg.GeminiModel, ai.Options{
+		FallbackModel: cfg.GeminiFallbackModel,
+		ThinkingLevel: cfg.GeminiThinkingLevel,
+	})
 	if err != nil {
 		log.Printf("[warn] AI features disabled: %v", err)
 		return nil
 	}
+	log.Printf("[ai] Gemini ready: project=%s location=%s model=%s", cfg.GeminiProjectID, cfg.GeminiLocation, cfg.GeminiModel)
 	return client
 }

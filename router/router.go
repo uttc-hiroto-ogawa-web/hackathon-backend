@@ -43,12 +43,14 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	productUsecase := usecase.NewProductUsecase(productDAO, likeDAO, aiUsecase)
 	purchaseUsecase := usecase.NewPurchaseUsecase(db, productDAO, purchaseDAO)
 	messageUsecase := usecase.NewMessageUsecase(messageDAO, userDAO, productDAO)
+	activityUsecase := usecase.NewActivityUsecase(userDAO, messageDAO, purchaseDAO)
 
 	// ---- Controller層 ----
 	userController := controller.NewUserController(userUsecase, cfg.SessionInactivityTimeout)
 	productController := controller.NewProductController(productUsecase)
 	purchaseController := controller.NewPurchaseController(purchaseUsecase)
 	messageController := controller.NewMessageController(messageUsecase)
+	activityController := controller.NewActivityController(activityUsecase)
 	aiController := controller.NewAIController(aiUsecase, productUsecase)
 
 	firebaseOnly := middleware.FirebaseAuthMiddleware(authClient)
@@ -63,6 +65,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	{
 		// ---- 公開ルート ----
 		api.GET("/profiles/:id", userController.GetPublicProfile)
+		api.GET("/profiles/:id/avatar", userController.GetAvatar)
 		api.GET("/products", productController.ListProducts)
 		api.GET("/products/:id", productController.GetProduct)
 		api.GET("/products/:id/image", productController.GetProductImage)
@@ -82,7 +85,13 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 		authed.Use(authMW)
 		{
 			authed.PUT("/users/me", userController.UpdateMe)
+			authed.PUT("/users/me/avatar", userController.UploadAvatar)
+			authed.DELETE("/users/me/avatar", userController.DeleteAvatar)
 			authed.POST("/users/heartbeat", userController.Heartbeat)
+
+			authed.GET("/me/notifications", activityController.GetNotifications)
+			authed.GET("/me/sales", activityController.ListMySales)
+			authed.POST("/me/sales/seen", activityController.MarkSalesSeen)
 
 			authed.POST("/products", productController.CreateProduct)
 			authed.PUT("/products/:id", productController.UpdateProduct)

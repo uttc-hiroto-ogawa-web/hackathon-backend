@@ -325,7 +325,15 @@ func (u *productUsecase) DeleteProduct(id, sellerID uint) error {
 	if product.Status == model.StatusSold {
 		return ErrProductSold
 	}
-	return u.productDAO.Delete(id)
+	// 確認後に購入された場合に備え、削除は「売却済みでないこと」を条件にした1文で行う。
+	deleted, err := u.productDAO.DeleteUnsold(id)
+	if err != nil {
+		return err
+	}
+	if !deleted {
+		return ErrProductSold
+	}
+	return nil
 }
 
 func (u *productUsecase) LikeProduct(userID, productID uint) error {

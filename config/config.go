@@ -36,6 +36,10 @@ type Config struct {
 	GeminiProjectID string
 	GeminiLocation  string
 	GeminiModel     string
+	// GeminiFallbackModel は主モデルが404のときに再試行するモデル(任意)。
+	GeminiFallbackModel string
+	// GeminiThinkingLevel はGemini 3系の思考量(low/medium/high)。空なら指定しない。
+	GeminiThinkingLevel string
 
 	// SessionInactivityTimeout を超えて操作が無いセッションは401(SESSION_TIMEOUT)で拒否する。
 	SessionInactivityTimeout time.Duration
@@ -71,14 +75,16 @@ func Load() *Config {
 		DBSocketPath: getEnv("DB_SOCKET_PATH", ""),
 		DBHost:       getEnv("DB_HOST", "127.0.0.1"),
 		DBPort:       getEnv("DB_PORT", "3306"),
-		DBName:       getEnv("DB_NAME", "dbname"),
+		DBName:       getEnv("DB_NAME", "hackathon"),
 
 		FirebaseCredentialsPath: getEnv("FIREBASE_CREDENTIALS_PATH", ""),
 		FirebaseProjectID:       getEnv("FIREBASE_PROJECT_ID", ""),
 
-		GeminiProjectID: getEnv("GEMINI_PROJECT_ID", ""),
-		GeminiLocation:  getEnv("GEMINI_LOCATION", "us-central1"),
-		GeminiModel:     getEnv("GEMINI_MODEL", "gemini-2.5-flash-lite"),
+		GeminiProjectID:     getEnv("GEMINI_PROJECT_ID", ""),
+		GeminiLocation:      getEnv("GEMINI_LOCATION", "global"),
+		GeminiModel:         getEnv("GEMINI_MODEL", "gemini-3.8-flash"),
+		GeminiFallbackModel: getEnv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash"),
+		GeminiThinkingLevel: getEnv("GEMINI_THINKING_LEVEL", "low"),
 
 		SessionInactivityTimeout: time.Duration(timeoutMinutes) * time.Minute,
 	}

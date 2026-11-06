@@ -18,6 +18,13 @@ type UserDAO interface {
 	Update(user *model.User) error
 	UpdateLastLogin(id uint) error
 	UpdateLastActive(id uint) error
+	// SaveAvatar はアップロード画像を保存(置き換え)し、users.avatar_url を avatarURL にする。
+	SaveAvatar(userID uint, avatar *model.UserAvatar, avatarURL string) error
+	FindAvatar(userID uint) (*model.UserAvatar, error)
+	// DeleteAvatar はアップロード画像を削除し、users.avatar_url を空にする。
+	DeleteAvatar(userID uint) error
+	// MarkSalesSeen は「売れた商品」の最終確認時刻を現在時刻にする。
+	MarkSalesSeen(userID uint) error
 }
 
 type userDAO struct {
@@ -65,4 +72,52 @@ func (d *userDAO) UpdateLastLogin(id uint) error {
 func (d *userDAO) UpdateLastActive(id uint) error {
 	return d.db.Model(&model.User{}).Where("id = ?", id).
 		Update("last_active_at", time.Now()).Error
+}
+
+func (d *userDAO) SaveAvatar(userID uint, avatar *model.UserAvatar, avatarURL string) error {
+	return d.db.Transaction(func(tx *gorm.DB) error {
+		var existing model.UserAvatar
+		err := tx.Where("user_id = ?", userID).First(&existing).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			avatar.UserID = userID
+			if err := tx.Create(avatar).Error; err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		default:
+			if err := tx.Model(&model.UserAvatar{}).Where("id = ?", existing.ID).
+				Updates(map[string]interface{}{"mime_type": avatar.MimeType, "data": avatar.Data}).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&model.User{}).Where("id = ?", userID).Update("avatar_url", avatarURL).Error
+	})
+}
+
+func (d *userDAO) FindAvatar(userID uint) (*model.UserAvatar, error) {
+	var avatar model.UserAvatar
+	err := d.db.Where("user_id = ?", userID).First(&avatar).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &avatar, nil
+}
+
+func (d *userDAO) DeleteAvatar(userID uint) error {
+	return d.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("user_id = ?", userID).Delete(&model.UserAvatar{}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.User{}).Where("id = ?", userID).Update("avatar_url", "").Error
+	})
+}
+
+func (d *userDAO) MarkSalesSeen(userID uint) error {
+	return d.db.Model(&model.User{}).Where("id = ?", userID).
+		Update("sales_seen_at", time.Now()).Error
 }

@@ -24,7 +24,10 @@ type ConversationSummary struct {
 	PartnerName   string    `json:"partner_name"`
 	LastMessage   string    `json:"last_message"`
 	LastMessageAt time.Time `json:"last_message_at"`
-	UnreadCount   int64     `json:"unread_count"`
+	// ProductID/ProductTitle は最新メッセージが紐づく商品(商品への問い合わせの場合)。
+	ProductID    *uint   `json:"product_id,omitempty"`
+	ProductTitle *string `json:"product_title,omitempty"`
+	UnreadCount  int64   `json:"unread_count"`
 }
 
 type messageDAO struct {
@@ -81,23 +84,27 @@ func (d *messageDAO) ListConversationPartners(userID uint) ([]ConversationSummar
 			u.username AS partner_name,
 			m.content AS last_message,
 			m.created_at AS last_message_at,
+			m.product_id AS product_id,
+			p.title AS product_title,
 			(
 				SELECT COUNT(*) FROM messages um
 				WHERE um.receiver_id = ? AND um.sender_id = latest.partner_id AND um.is_read = false
 			) AS unread_count
 		FROM (
-			SELECT
-				CASE WHEN sender_id = ? THEN receiver_id ELSE sender_id END AS partner_id,
-				MAX(id) AS last_id
-			FROM messages
-			WHERE sender_id = ? OR receiver_id = ?
-			GROUP BY CASE WHEN sender_id = ? THEN receiver_id ELSE sender_id END
+			SELECT t.partner_id AS partner_id, MAX(t.id) AS last_id
+			FROM (
+				SELECT id, CASE WHEN sender_id = ? THEN receiver_id ELSE sender_id END AS partner_id
+				FROM messages
+				WHERE sender_id = ? OR receiver_id = ?
+			) AS t
+			GROUP BY t.partner_id
 		) AS latest
 		JOIN messages m ON m.id = latest.last_id
 		JOIN users u ON u.id = latest.partner_id
+		LEFT JOIN products p ON p.id = m.product_id
 		ORDER BY m.created_at DESC, m.id DESC
 	`
-	err := d.db.Raw(rawQuery, userID, userID, userID, userID, userID).Scan(&summaries).Error
+	err := d.db.Raw(rawQuery, userID, userID, userID, userID).Scan(&summaries).Error
 	if err != nil {
 		return nil, err
 	}

@@ -33,6 +33,9 @@ type ProductDAO interface {
 	ListLikedBy(userID uint, page, limit int) ([]model.Product, int64, error)
 	Update(product *model.Product) error
 	Delete(id uint) error
+	// DeleteUnsold は売却済みでない場合だけ商品を削除し、削除できたかを返す。
+	// 「status <> sold」を削除と同じ1文で判定するため、同時に購入されても購入記録が巻き添えで消えない。
+	DeleteUnsold(id uint) (bool, error)
 	UpdateStatus(id uint, status model.ProductStatus) error
 	SetFlagged(id uint, flagged bool) error
 	IncrementLikeCount(id uint, delta int) error
@@ -190,4 +193,9 @@ func (d *productDAO) SetFlagged(id uint, flagged bool) error {
 func (d *productDAO) IncrementLikeCount(id uint, delta int) error {
 	return d.db.Model(&model.Product{}).Where("id = ?", id).
 		UpdateColumn("like_count", gorm.Expr("GREATEST(like_count + ?, 0)", delta)).Error
+}
+
+func (d *productDAO) DeleteUnsold(id uint) (bool, error) {
+	res := d.db.Where("status <> ?", model.StatusSold).Delete(&model.Product{}, id)
+	return res.RowsAffected > 0, res.Error
 }

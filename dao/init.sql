@@ -21,10 +21,30 @@ CREATE TABLE IF NOT EXISTS users (
                     ON UPDATE CURRENT_TIMESTAMP(6),
     last_login_at   DATETIME(6),
     last_active_at  DATETIME(6),
+    sales_seen_at   DATETIME(6),
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_users_firebase_uid (firebase_uid),
     INDEX idx_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+CREATE TABLE IF NOT EXISTS user_avatars (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id         BIGINT UNSIGNED NOT NULL,
+    mime_type       VARCHAR(50) NOT NULL,
+    data            MEDIUMBLOB NOT NULL,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+                    ON UPDATE CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_user_avatars_user_id (user_id),
+
+    CONSTRAINT fk_user_avatars_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
@@ -103,7 +123,8 @@ CREATE TABLE IF NOT EXISTS purchases (
         REFERENCES users(id)
         ON DELETE CASCADE,
 
-    INDEX idx_purchases_buyer_id (buyer_id)
+    INDEX idx_purchases_buyer_id (buyer_id),
+    INDEX idx_purchases_purchased_at (purchased_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
@@ -135,6 +156,7 @@ CREATE TABLE IF NOT EXISTS messages (
 
     INDEX idx_messages_sender_id (sender_id),
     INDEX idx_messages_receiver_id (receiver_id),
+    INDEX idx_messages_unread (receiver_id, is_read),
     INDEX idx_messages_created_at (created_at),
     INDEX idx_messages_conversation (
         sender_id,
