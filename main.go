@@ -239,7 +239,6 @@ func initGeminiClient(cfg *config.Config) *ai.GeminiClient {
 	ctx := context.Background()
 
 	client, err := ai.NewGeminiClient(ctx, cfg.GeminiProjectID, cfg.GeminiLocation, cfg.GeminiModel, ai.Options{
-		FallbackModel: cfg.GeminiFallbackModel,
 		ThinkingLevel: cfg.GeminiThinkingLevel,
 	})
 	if err != nil {
