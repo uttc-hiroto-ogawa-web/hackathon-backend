@@ -36,8 +36,6 @@ type Config struct {
 	GeminiProjectID string
 	GeminiLocation  string
 	GeminiModel     string
-	// GeminiFallbackModel は主モデルが404のときに再試行するモデル(任意)。
-	GeminiFallbackModel string
 	// GeminiThinkingLevel はGemini 3系の思考量(low/medium/high)。空なら指定しない。
 	GeminiThinkingLevel string
 
@@ -83,7 +81,6 @@ func Load() *Config {
 		GeminiProjectID:     getEnv("GEMINI_PROJECT_ID", ""),
 		GeminiLocation:      getEnv("GEMINI_LOCATION", "global"),
 		GeminiModel:         getEnv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
-		GeminiFallbackModel: getEnv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite"),
 		GeminiThinkingLevel: getEnv("GEMINI_THINKING_LEVEL", "low"),
 
 		SessionInactivityTimeout: time.Duration(timeoutMinutes) * time.Minute,
