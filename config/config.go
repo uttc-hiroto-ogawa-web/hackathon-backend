@@ -82,8 +82,8 @@ func Load() *Config {
 
 		GeminiProjectID:     getEnv("GEMINI_PROJECT_ID", ""),
 		GeminiLocation:      getEnv("GEMINI_LOCATION", "global"),
-		GeminiModel:         getEnv("GEMINI_MODEL", "gemini-3.8-flash"),
-		GeminiFallbackModel: getEnv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash"),
+		GeminiModel:         getEnv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+		GeminiFallbackModel: getEnv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite"),
 		GeminiThinkingLevel: getEnv("GEMINI_THINKING_LEVEL", "low"),
 
 		SessionInactivityTimeout: time.Duration(timeoutMinutes) * time.Minute,

@@ -45,7 +45,7 @@ type Options struct {
 // 旧既定の gemini-2.5-flash-lite 等のGemini 2.5系は Vertex AI で提供終了(2026-10-20)になったため、
 // 後継のGemini 3系を使う。モデル名は GEMINI_MODEL で差し替えられる。
 const (
-	DefaultModel    = "gemini-3.8-flash"
+	DefaultModel    = "gemini-3.5-flash-lite"
 	DefaultLocation = "global"
 )
 
