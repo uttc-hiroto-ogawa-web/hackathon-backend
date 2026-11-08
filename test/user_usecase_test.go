@@ -3,6 +3,7 @@ package test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"hackathon-backend/model"
 	"hackathon-backend/usecase"
@@ -63,6 +64,19 @@ func (f *fakeUserDAO) DeleteAvatar(userID uint) error {
 	return nil
 }
 func (f *fakeUserDAO) MarkSalesSeen(userID uint) error { return nil }
+func (f *fakeUserDAO) SetDeleted(userID uint, deleted bool) error {
+	for _, u := range f.users {
+		if u.ID == userID {
+			if deleted {
+				now := time.Now()
+				u.DeletedAt = &now
+			} else {
+				u.DeletedAt = nil
+			}
+		}
+	}
+	return nil
+}
 
 func validRegisterInput(uid, email string) usecase.RegisterInput {
 	return usecase.RegisterInput{

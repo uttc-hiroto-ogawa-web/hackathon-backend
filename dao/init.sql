@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
     last_login_at   DATETIME(6),
     last_active_at  DATETIME(6),
     sales_seen_at   DATETIME(6),
+    deleted_at      DATETIME(6),
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_users_firebase_uid (firebase_uid),

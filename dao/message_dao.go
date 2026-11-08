@@ -25,9 +25,12 @@ type ConversationSummary struct {
 	LastMessage   string    `json:"last_message"`
 	LastMessageAt time.Time `json:"last_message_at"`
 	// ProductID/ProductTitle は最新メッセージが紐づく商品(商品への問い合わせの場合)。
-	ProductID    *uint   `json:"product_id,omitempty"`
-	ProductTitle *string `json:"product_title,omitempty"`
-	UnreadCount  int64   `json:"unread_count"`
+	// PartnerAvatarURL は相手のプロフィール画像(退会済みの相手は空)。PartnerDeleted は相手が退会済みか。
+	PartnerAvatarURL string  `json:"partner_avatar_url"`
+	PartnerDeleted   bool    `json:"partner_deleted"`
+	ProductID        *uint   `json:"product_id,omitempty"`
+	ProductTitle     *string `json:"product_title,omitempty"`
+	UnreadCount      int64   `json:"unread_count"`
 }
 
 type messageDAO struct {
@@ -82,6 +85,8 @@ func (d *messageDAO) ListConversationPartners(userID uint) ([]ConversationSummar
 		SELECT
 			latest.partner_id AS partner_id,
 			u.username AS partner_name,
+			CASE WHEN u.deleted_at IS NULL THEN COALESCE(u.avatar_url, '') ELSE '' END AS partner_avatar_url,
+			(u.deleted_at IS NOT NULL) AS partner_deleted,
 			m.content AS last_message,
 			m.created_at AS last_message_at,
 			m.product_id AS product_id,

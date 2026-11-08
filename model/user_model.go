@@ -25,7 +25,14 @@ type User struct {
 	// SalesSeenAt は、出品者がマイページの「売れた商品」を最後に確認した時刻。
 	// これより後に売れた商品があれば、ヘッダーのマイページ欄に「新着」マークを出す。本人にも返さない。
 	SalesSeenAt *time.Time `json:"-"`
+	// DeletedAt は退会(アカウント削除)した時刻。行は削除せず印だけ付ける(論理削除)。
+	// 退会してもトークの履歴・購入履歴・いいね数などは変えず、相手側から取引を確認できるようにするため。
+	// 退会中はこのアカウントではログインできない(復旧すると nil に戻る)。
+	DeletedAt *time.Time `json:"-"`
 }
+
+// IsDeleted は退会済みかどうか。
+func (u User) IsDeleted() bool { return u.DeletedAt != nil }
 
 func (User) TableName() string { return "users" }
 
@@ -34,10 +41,15 @@ type PublicUser struct {
 	ID        uint   `json:"id"`
 	Username  string `json:"username"`
 	AvatarURL string `json:"avatar_url"`
+	// IsDeleted は退会済みのユーザー(画面では「退会済み」と表示する。プロフィール画像は公開しない)。
+	IsDeleted bool `json:"is_deleted"`
 }
 
 // ToPublic は公開用のビューに変換する。
 func (u User) ToPublic() PublicUser {
+	if u.IsDeleted() {
+		return PublicUser{ID: u.ID, Username: u.Username, IsDeleted: true}
+	}
 	return PublicUser{ID: u.ID, Username: u.Username, AvatarURL: u.AvatarURL}
 }
 

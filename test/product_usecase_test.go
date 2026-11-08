@@ -77,6 +77,15 @@ func (f *fakeProductDAO) Delete(id uint) error {
 	delete(f.products, id)
 	return nil
 }
+func (f *fakeProductDAO) CountOnSaleBySeller(sellerID uint) (int64, error) {
+	var n int64
+	for _, p := range f.products {
+		if p.SellerID == sellerID && p.Status == model.StatusOnSale {
+			n++
+		}
+	}
+	return n, nil
+}
 func (f *fakeProductDAO) DeleteUnsold(id uint) (bool, error) {
 	p, ok := f.products[id]
 	if !ok || p.Status == model.StatusSold {

@@ -43,6 +43,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	productUsecase := usecase.NewProductUsecase(productDAO, likeDAO, aiUsecase)
 	purchaseUsecase := usecase.NewPurchaseUsecase(db, productDAO, purchaseDAO)
 	messageUsecase := usecase.NewMessageUsecase(messageDAO, userDAO, productDAO)
+	accountUsecase := usecase.NewAccountUsecase(userDAO, productDAO)
 	activityUsecase := usecase.NewActivityUsecase(userDAO, messageDAO, purchaseDAO)
 
 	// ---- Controller層 ----
@@ -50,6 +51,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	productController := controller.NewProductController(productUsecase)
 	purchaseController := controller.NewPurchaseController(purchaseUsecase)
 	messageController := controller.NewMessageController(messageUsecase)
+	accountController := controller.NewAccountController(accountUsecase)
 	activityController := controller.NewActivityController(activityUsecase)
 	aiController := controller.NewAIController(aiUsecase, productUsecase)
 
@@ -78,6 +80,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 			fb.POST("/users/register", userController.Register)
 			fb.POST("/users/login", userController.Login)
 			fb.GET("/users/me", userController.GetMe)
+			fb.POST("/users/restore", accountController.Restore)
 		}
 
 		// ---- 登録済みユーザー必須ルート ----
@@ -85,6 +88,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 		authed.Use(authMW)
 		{
 			authed.PUT("/users/me", userController.UpdateMe)
+			authed.DELETE("/users/me", accountController.DeleteMe)
 			authed.PUT("/users/me/avatar", userController.UploadAvatar)
 			authed.DELETE("/users/me/avatar", userController.DeleteAvatar)
 			authed.POST("/users/heartbeat", userController.Heartbeat)

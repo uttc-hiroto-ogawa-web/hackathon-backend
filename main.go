@@ -144,6 +144,7 @@ func migrateSchema(db *gorm.DB) error {
 		{&model.User{}, "Age"},
 		{&model.User{}, "Address"},
 		{&model.User{}, "SalesSeenAt"},
+		{&model.User{}, "DeletedAt"},
 	}
 	for _, col := range columns {
 		if migrator.HasColumn(col.model, col.field) {

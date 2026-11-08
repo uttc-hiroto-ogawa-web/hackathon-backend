@@ -22,6 +22,7 @@ const (
 const (
 	CodeUserNotRegistered = "USER_NOT_REGISTERED"
 	CodeSessionTimeout    = "SESSION_TIMEOUT"
+	CodeAccountDeleted    = "ACCOUNT_DELETED"
 	CodeInvalidToken      = "INVALID_TOKEN"
 )
 
@@ -85,6 +86,15 @@ func AuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO, inacti
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 				"error": "user is not registered",
 				"code":  CodeUserNotRegistered,
+			})
+			return
+		}
+
+		// 退会済みのアカウントでは、トークンが有効でもAPIを使わせない(復旧は /api/users/restore のみ)。
+		if user.DeletedAt != nil {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error": "account has been deleted",
+				"code":  CodeAccountDeleted,
 			})
 			return
 		}

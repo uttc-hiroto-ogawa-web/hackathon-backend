@@ -47,6 +47,9 @@ func (u *messageUsecase) SendMessage(senderID, receiverID uint, productID *uint,
 	if receiver == nil {
 		return nil, ErrUserNotFound
 	}
+	if receiver.IsDeleted() {
+		return nil, invalid("receiver_id", "退会済みのユーザーにはメッセージを送れません。")
+	}
 
 	if productID != nil {
 		product, err := u.productDAO.FindByID(*productID)

@@ -39,6 +39,8 @@ type ProductDAO interface {
 	UpdateStatus(id uint, status model.ProductStatus) error
 	SetFlagged(id uint, flagged bool) error
 	IncrementLikeCount(id uint, delta int) error
+	// CountOnSaleBySeller は出品者の、販売中(未売却)の商品数。
+	CountOnSaleBySeller(sellerID uint) (int64, error)
 }
 
 type productDAO struct {
@@ -198,4 +200,11 @@ func (d *productDAO) IncrementLikeCount(id uint, delta int) error {
 func (d *productDAO) DeleteUnsold(id uint) (bool, error) {
 	res := d.db.Where("status <> ?", model.StatusSold).Delete(&model.Product{}, id)
 	return res.RowsAffected > 0, res.Error
+}
+
+func (d *productDAO) CountOnSaleBySeller(sellerID uint) (int64, error) {
+	var n int64
+	err := d.db.Model(&model.Product{}).
+		Where("seller_id = ? AND status = ?", sellerID, model.StatusOnSale).Count(&n).Error
+	return n, err
 }

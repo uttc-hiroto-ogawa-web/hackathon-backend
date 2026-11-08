@@ -29,6 +29,7 @@ type SaleSummary struct {
 	ImageURL        string    `json:"image_url"`
 	BuyerID         uint      `json:"buyer_id"`
 	BuyerName       string    `json:"buyer_name"`
+	BuyerDeleted    bool      `json:"buyer_deleted"` // 購入者が退会済みか(取引の記録は残る)
 	ShippingAddress string    `json:"shipping_address"`
 	PurchasedAt     time.Time `json:"purchased_at"`
 	IsNew           bool      `json:"is_new" gorm:"-"`
@@ -106,7 +107,7 @@ func (d *purchaseDAO) ListBySeller(sellerID uint, page, limit int) ([]SaleSummar
 	var items []SaleSummary
 	err := d.salesQuery(sellerID).
 		Select("pu.id AS purchase_id, pr.id AS product_id, pr.title AS product_title, pr.price AS price, " +
-			"pr.image_url AS image_url, bu.id AS buyer_id, bu.username AS buyer_name, " +
+			"pr.image_url AS image_url, bu.id AS buyer_id, bu.username AS buyer_name, (bu.deleted_at IS NOT NULL) AS buyer_deleted, " +
 			"pu.shipping_address AS shipping_address, pu.purchased_at AS purchased_at").
 		Order("pu.purchased_at DESC, pu.id DESC").
 		Limit(limit).Offset(offset).

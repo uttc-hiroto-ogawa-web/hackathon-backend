@@ -123,6 +123,10 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 		return nil, err
 	}
 	if existing != nil {
+		if existing.IsDeleted() {
+			// 以前使っていたアカウント。二重登録はさせず、復旧(restore)へ誘導する
+			return nil, ErrAccountDeleted
+		}
 		return nil, ErrAlreadyRegistered
 	}
 
@@ -163,6 +167,9 @@ func (u *userUsecase) Login(firebaseUID string) (*model.User, error) {
 	if user == nil {
 		return nil, ErrUserNotRegistered
 	}
+	if user.IsDeleted() {
+		return nil, ErrAccountDeleted
+	}
 	if err := u.userDAO.UpdateLastLogin(user.ID); err != nil {
 		return nil, err
 	}
@@ -176,6 +183,9 @@ func (u *userUsecase) GetBySession(firebaseUID string, timeout time.Duration) (*
 	}
 	if user == nil {
 		return nil, ErrUserNotRegistered
+	}
+	if user.IsDeleted() {
+		return nil, ErrAccountDeleted
 	}
 	if user.LastActiveAt != nil && time.Since(*user.LastActiveAt) > timeout {
 		return nil, ErrSessionTimeout
@@ -277,6 +287,12 @@ func (u *userUsecase) RemoveAvatar(userID uint) (*model.User, error) {
 }
 
 func (u *userUsecase) GetAvatar(userID uint) (*model.UserAvatar, error) {
+	if owner, err := u.userDAO.FindByID(userID); err != nil {
+		return nil, err
+	} else if owner == nil || owner.IsDeleted() {
+		// 退会したユーザーのプロフィール画像は公開しない
+		return nil, ErrUserNotFound
+	}
 	avatar, err := u.userDAO.FindAvatar(userID)
 	if err != nil {
 		return nil, err

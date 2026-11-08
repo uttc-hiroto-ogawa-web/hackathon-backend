@@ -15,6 +15,10 @@ var (
 	ErrAlreadyPurchased    = errors.New("product has already been purchased")
 	ErrProductSold         = errors.New("sold products cannot be modified")
 	ErrAIUnavailable       = errors.New("AI service is not available")
+	// 退会済みのアカウント(ログイン・登録はできず、復旧(restore)だけが可能)
+	ErrAccountDeleted = errors.New("account has been deleted")
+	// 出品中(未売却)の商品が残っているため退会できない
+	ErrHasActiveListings = errors.New("account has active listings")
 )
 
 // ValidationError は入力値の検証エラー。どの項目が不正かをフロントへ返すために Field を持つ。

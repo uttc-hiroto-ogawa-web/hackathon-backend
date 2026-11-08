@@ -25,6 +25,8 @@ type UserDAO interface {
 	DeleteAvatar(userID uint) error
 	// MarkSalesSeen は「売れた商品」の最終確認時刻を現在時刻にする。
 	MarkSalesSeen(userID uint) error
+	// SetDeleted は退会(deleted=true)・復旧(false)の印を付け外しする。行も関連データも消さない。
+	SetDeleted(userID uint, deleted bool) error
 }
 
 type userDAO struct {
@@ -120,4 +122,12 @@ func (d *userDAO) DeleteAvatar(userID uint) error {
 func (d *userDAO) MarkSalesSeen(userID uint) error {
 	return d.db.Model(&model.User{}).Where("id = ?", userID).
 		Update("sales_seen_at", time.Now()).Error
+}
+
+func (d *userDAO) SetDeleted(userID uint, deleted bool) error {
+	var value interface{}
+	if deleted {
+		value = time.Now()
+	}
+	return d.db.Model(&model.User{}).Where("id = ?", userID).Update("deleted_at", value).Error
 }
