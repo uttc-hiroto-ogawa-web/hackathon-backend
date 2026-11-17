@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"hackathon-backend/ai"
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
 	"hackathon-backend/usecase"
@@ -163,6 +164,11 @@ func (f *fakeAIUsecase) ModerateText(ctx context.Context, text string) (bool, st
 func (f *fakeAIUsecase) ModerateImage(ctx context.Context, imageBytes []byte, mimeType string) (bool, string, error) {
 	return false, "", nil
 }
+
+func (f *fakeAIUsecase) ModerateListing(ctx context.Context, title, description string, image *ai.ImageInput) error {
+	return nil
+}
+func (f *fakeAIUsecase) CheckTitle(ctx context.Context, title string) error { return nil }
 
 func newUsecase() (usecase.ProductUsecase, *fakeProductDAO) {
 	productDAO := newFakeProductDAO()

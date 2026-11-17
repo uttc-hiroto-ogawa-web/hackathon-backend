@@ -39,6 +39,7 @@ func requireUserID(c *gin.Context) (uint, bool) {
 // 想定外のエラー(DB障害など)は詳細をログにのみ残し、クライアントには汎用メッセージを返す。
 func writeUsecaseError(c *gin.Context, err error) {
 	var ve *usecase.ValidationError
+	var pe *usecase.ProhibitedError
 	switch {
 	case errors.As(err, &ve):
 		c.JSON(http.StatusBadRequest, gin.H{"error": ve.Message, "code": "VALIDATION_ERROR", "field": ve.Field})
@@ -66,6 +67,21 @@ func writeUsecaseError(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": "この商品は現在購入できません。", "code": "PRODUCT_NOT_ON_SALE"})
 	case errors.Is(err, usecase.ErrProductSold):
 		c.JSON(http.StatusConflict, gin.H{"error": "購入済みの商品は変更・削除できません。", "code": "PRODUCT_SOLD"})
+	case errors.As(err, &pe):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{
+			"error":    "不適切な商品です。(" + pe.Label() + "に該当する可能性があるため、出品できません。)",
+			"code":     "PRODUCT_PROHIBITED",
+			"category": pe.Category,
+		})
+	case errors.Is(err, usecase.ErrPriceNotConfigured):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "価格の取得元が設定されていないため、価格分布を表示できません。", "code": "PRICE_NOT_CONFIGURED"})
+	case errors.Is(err, usecase.ErrPriceUnavailable):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "価格分布を作成できませんでした。時間をおいて再度お試しください。", "code": "PRICE_UNAVAILABLE"})
+	case errors.Is(err, usecase.ErrModerationUnavailable):
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "現在、出品内容の審査ができません。時間をおいて再度お試しください。",
+			"code":  "MODERATION_UNAVAILABLE",
+		})
 	case errors.Is(err, usecase.ErrAIUnavailable):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "AI機能は現在利用できません。"})
 	default:

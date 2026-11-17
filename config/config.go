@@ -39,6 +39,21 @@ type Config struct {
 	// GeminiThinkingLevel はGemini 3系の思考量(low/medium/high)。空なら指定しない。
 	GeminiThinkingLevel string
 
+	// ModerationFailOpen がtrueなら、AIで出品を審査できないとき(AI未設定・障害)に出品を通す。
+	// 既定(false)は、審査できない間は出品を受け付けない。ローカル開発でGeminiを使わない場合だけtrueにする。
+	ModerationFailOpen bool
+
+	// ---- 価格分布(公式の商品検索API) ----
+	// 認証情報が未設定のサイトは「未設定」として扱われ、画面にも「データ未取得」と表示される。
+	RakutenApplicationID string
+	RakutenAccessKey     string
+	// RakutenReferer は楽天ウェブサービスのアプリ登録で指定した「許可されたWebサイト」のURL(Refererとして送る)
+	RakutenReferer  string
+	RakutenEndpoint string
+	YahooAppID      string
+	// PriceCacheTTL は商品ごとの価格分布を保存しておく期間(外部APIの利用量とAI費用を抑える)
+	PriceCacheTTL time.Duration
+
 	// SessionInactivityTimeout を超えて操作が無いセッションは401(SESSION_TIMEOUT)で拒否する。
 	SessionInactivityTimeout time.Duration
 }
@@ -82,6 +97,16 @@ func Load() *Config {
 		GeminiLocation:      getEnv("GEMINI_LOCATION", "global"),
 		GeminiModel:         getEnv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
 		GeminiThinkingLevel: getEnv("GEMINI_THINKING_LEVEL", "low"),
+
+		ModerationFailOpen: strings.EqualFold(getEnv("MODERATION_FAIL_OPEN", "false"), "true"),
+
+		RakutenApplicationID: getEnv("RAKUTEN_APPLICATION_ID", ""),
+		RakutenAccessKey:     getEnv("RAKUTEN_ACCESS_KEY", ""),
+		RakutenReferer:       getEnv("RAKUTEN_REFERER", ""),
+		RakutenEndpoint: getEnv("RAKUTEN_API_ENDPOINT",
+			"https://openapi.rakuten.co.jp/ichibams/api/IchibaItem/Search/20260701"),
+		YahooAppID:    getEnv("YAHOO_APP_ID", ""),
+		PriceCacheTTL: time.Duration(atoiOr(getEnv("PRICE_CACHE_HOURS", "24"), 24)) * time.Hour,
 
 		SessionInactivityTimeout: time.Duration(timeoutMinutes) * time.Minute,
 	}
@@ -132,4 +157,12 @@ func splitAndTrim(s string) []string {
 		}
 	}
 	return result
+}
+
+func atoiOr(s string, fallback int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
 }

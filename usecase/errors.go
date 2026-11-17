@@ -15,6 +15,11 @@ var (
 	ErrAlreadyPurchased    = errors.New("product has already been purchased")
 	ErrProductSold         = errors.New("sold products cannot be modified")
 	ErrAIUnavailable       = errors.New("AI service is not available")
+	// 出品の審査(AI)を実行できなかった。安全側に倒して出品を受け付けない(MODERATION_FAIL_OPEN=trueで緩和できる)
+	ErrModerationUnavailable = errors.New("listing moderation is unavailable")
+	// 価格分布: 取得元(楽天・Yahoo!)の認証情報が未設定 / 画像照合(AI)が使えない
+	ErrPriceNotConfigured = errors.New("price sources are not configured")
+	ErrPriceUnavailable   = errors.New("price distribution is unavailable")
 	// 退会済みのアカウント(ログイン・登録はできず、復旧(restore)だけが可能)
 	ErrAccountDeleted = errors.New("account has been deleted")
 	// 出品中(未売却)の商品が残っているため退会できない
@@ -31,4 +36,31 @@ func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }
 
 func invalid(field, message string) error {
 	return &ValidationError{Field: field, Message: message}
+}
+
+// ProhibitedError は、出品が禁止対象(薬物・危険物・人権侵害など)と判定されたことを表す。
+type ProhibitedError struct {
+	// Category は判定の分類(drugs/weapons/hazardous/human_rights/adult/fraud/other_illegal)
+	Category string
+}
+
+func (e *ProhibitedError) Error() string { return "prohibited item: " + e.Category }
+
+// prohibitedLabels は分類を利用者向けの日本語にしたもの(AIの生の出力は利用者に返さない)。
+var prohibitedLabels = map[string]string{
+	"drugs":         "薬物",
+	"weapons":       "武器",
+	"hazardous":     "危険物",
+	"human_rights":  "人権を侵害するもの",
+	"adult":         "成人向けのもの",
+	"fraud":         "詐欺・偽造に関わるもの",
+	"other_illegal": "法令・規約に違反するもの",
+}
+
+// Label は利用者向けの分類名。
+func (e *ProhibitedError) Label() string {
+	if l, ok := prohibitedLabels[e.Category]; ok {
+		return l
+	}
+	return prohibitedLabels["other_illegal"]
 }

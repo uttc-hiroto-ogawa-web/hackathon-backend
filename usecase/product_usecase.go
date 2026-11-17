@@ -4,11 +4,9 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"time"
 	"unicode/utf8"
 
-	"log"
-
+	"hackathon-backend/ai"
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
 	"hackathon-backend/util"
@@ -158,6 +156,11 @@ func (u *productUsecase) CreateProduct(ctx context.Context, sellerID uint, input
 		image = &model.ProductImage{MimeType: mime, Data: input.Image.Data}
 	}
 
+	// 禁止対象(薬物・危険物・人権侵害など)の出品は、保存する前にAIで審査して拒否する
+	if err := u.screenListing(ctx, title, description, input.Image); err != nil {
+		return nil, err
+	}
+
 	product := &model.Product{
 		SellerID:    sellerID,
 		Title:       util.SanitizeText(title),
@@ -178,41 +181,19 @@ func (u *productUsecase) CreateProduct(ctx context.Context, sellerID uint, input
 		return nil, err
 	}
 
-	// 不適切コンテンツの自動検出はベストエフォート。AI APIが失敗しても出品自体は成立させる。
-	u.moderateInBackground(product.ID, title, description, input.Image)
-
 	return product, nil
 }
 
-// moderateInBackground はタイトル・説明文・画像をGeminiでチェックし、不適切と判定されれば
-// 商品に is_flagged を立てて一覧から除外する。AI APIの一時的な障害で出品機能全体を止めないよう、
-// エラーはログに残すのみとする。
-func (u *productUsecase) moderateInBackground(productID uint, title, description string, image *ImageUpload) {
+// screenListing は出品内容を審査する。禁止対象なら *ProhibitedError を返す。
+func (u *productUsecase) screenListing(ctx context.Context, title, description string, image *ImageUpload) error {
 	if u.aiUsecase == nil {
-		return
+		return nil
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		defer cancel()
-
-		flagged, reason, err := u.aiUsecase.ModerateText(ctx, title+"\n"+description)
-		if err != nil {
-			log.Printf("[moderation] text check failed for product %d: %v", productID, err)
-		}
-		if !flagged && image != nil {
-			imgFlagged, imgReason, imgErr := u.aiUsecase.ModerateImage(ctx, image.Data, http.DetectContentType(image.Data))
-			if imgErr != nil {
-				log.Printf("[moderation] image check failed for product %d: %v", productID, imgErr)
-			}
-			flagged, reason = imgFlagged, imgReason
-		}
-		if flagged {
-			log.Printf("[moderation] product %d flagged: %s", productID, reason)
-			if err := u.productDAO.SetFlagged(productID, true); err != nil {
-				log.Printf("[moderation] failed to flag product %d: %v", productID, err)
-			}
-		}
-	}()
+	var img *ai.ImageInput
+	if image != nil {
+		img = &ai.ImageInput{Data: image.Data, MimeType: http.DetectContentType(image.Data)}
+	}
+	return u.aiUsecase.ModerateListing(ctx, title, description, img)
 }
 
 func (u *productUsecase) GetProduct(id uint) (*model.Product, error) {
@@ -301,11 +282,16 @@ func (u *productUsecase) UpdateProduct(ctx context.Context, id, sellerID uint, i
 		product.Condition = input.Condition
 	}
 
+	// 商品名・説明を変更する場合も、出品時と同じ審査を通す(承認後に禁止対象へ書き換える抜け道を塞ぐ)
+	if strings.TrimSpace(input.Title) != "" || strings.TrimSpace(input.Description) != "" {
+		if err := u.screenListing(ctx, product.Title, product.Description, nil); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := u.productDAO.Update(product); err != nil {
 		return nil, err
 	}
-
-	u.moderateInBackground(product.ID, product.Title, product.Description, nil)
 
 	return product, nil
 }

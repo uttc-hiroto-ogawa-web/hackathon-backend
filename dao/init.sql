@@ -192,3 +192,20 @@ CREATE TABLE IF NOT EXISTS likes (
 
     INDEX idx_likes_product_id (product_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- 商品ごとの価格分布(インターネット上の価格)の分析結果のキャッシュ
+CREATE TABLE IF NOT EXISTS price_snapshots (
+    id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    product_id  BIGINT UNSIGNED NOT NULL,
+    result_json MEDIUMTEXT NOT NULL,
+    analyzed_at DATETIME(6) NOT NULL,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_price_snapshots_product (product_id),
+
+    CONSTRAINT fk_price_snapshots_product
+        FOREIGN KEY (product_id)
+        REFERENCES products(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

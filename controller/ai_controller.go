@@ -102,6 +102,26 @@ func (ctl *AIController) AnalyzeImage(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"analysis": analysis})
 }
 
+type checkTitleRequest struct {
+	Title string `json:"title" binding:"required,max=200"`
+}
+
+// CheckTitle は商品名が禁止対象(薬物・危険物・人権侵害など)でないかを確認する。
+// 出品フォームで「不適切な商品です」を事前に表示するためのAPI。最終的な判断は出品時にもサーバーで必ず行う。
+// 禁止対象なら 422 PRODUCT_PROHIBITED、問題なければ {"ok":true}。
+func (ctl *AIController) CheckTitle(c *gin.Context) {
+	var req checkTitleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "商品名を入力してください。", "code": "VALIDATION_ERROR", "field": "title"})
+		return
+	}
+	if err := ctl.aiUsecase.CheckTitle(c.Request.Context(), req.Title); err != nil {
+		writeUsecaseError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
 // writeAIError はAI呼び出し失敗を502で返す(詳細はログのみ。APIの応答本文をクライアントへ漏らさない)。
 func writeAIError(c *gin.Context, err error) {
 	if err == usecase.ErrAIUnavailable {
