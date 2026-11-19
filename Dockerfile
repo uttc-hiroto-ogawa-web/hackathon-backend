@@ -2,6 +2,10 @@
 FROM golang:1.24 AS build
 WORKDIR /src
 # go.mod の go ディレクティブが新しい場合は、Goが必要なツールチェーンを自動取得する(GOTOOLCHAIN=auto)
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build -o /server .
 
