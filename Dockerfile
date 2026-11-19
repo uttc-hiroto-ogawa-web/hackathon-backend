@@ -2,9 +2,7 @@
 FROM golang:1.24 AS build
 WORKDIR /src
 # go.mod の go ディレクティブが新しい場合は、Goが必要なツールチェーンを自動取得する(GOTOOLCHAIN=auto)
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
+
 RUN CGO_ENABLED=0 GOOS=linux go build -o /server .
 
 FROM gcr.io/distroless/static-debian12:nonroot
@@ -17,5 +15,5 @@ COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=mwader/static-ffmpeg:7.1 /ffprobe /usr/local/bin/ffprobe
 USER nonroot:nonroot
 ENV GIN_MODE=release
-EXPOSE 8080
+
 CMD ["/server"]
