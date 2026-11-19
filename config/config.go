@@ -54,6 +54,15 @@ type Config struct {
 	// PriceCacheTTL は商品ごとの価格分布を保存しておく期間(外部APIの利用量とAI費用を抑える)
 	PriceCacheTTL time.Duration
 
+	// FFmpegPath / FFprobePath は商品動画の短縮に使う実行ファイル(PATH上の名前でも可)。
+	FFmpegPath  string
+	FFprobePath string
+	// MaxConcurrentVideoJobs は同時に処理する動画の数(メモリ・CPUを守る)。
+	MaxConcurrentVideoJobs int
+
+	// MaxConcurrentRequests は同時に処理するリクエスト数の上限(超えると503 SERVICE_OVERLOADED)。0で無効。
+	MaxConcurrentRequests int
+
 	// SessionInactivityTimeout を超えて操作が無いセッションは401(SESSION_TIMEOUT)で拒否する。
 	SessionInactivityTimeout time.Duration
 }
@@ -107,6 +116,12 @@ func Load() *Config {
 			"https://openapi.rakuten.co.jp/ichibams/api/IchibaItem/Search/20260701"),
 		YahooAppID:    getEnv("YAHOO_APP_ID", ""),
 		PriceCacheTTL: time.Duration(atoiOr(getEnv("PRICE_CACHE_HOURS", "24"), 24)) * time.Hour,
+
+		FFmpegPath:             getEnv("FFMPEG_PATH", "ffmpeg"),
+		FFprobePath:            getEnv("FFPROBE_PATH", "ffprobe"),
+		MaxConcurrentVideoJobs: atoiOr(getEnv("MAX_CONCURRENT_VIDEO_JOBS", "2"), 2),
+
+		MaxConcurrentRequests: atoiOr(getEnv("MAX_CONCURRENT_REQUESTS", "200"), 200),
 
 		SessionInactivityTimeout: time.Duration(timeoutMinutes) * time.Minute,
 	}

@@ -35,15 +35,16 @@ func (f *fakeProductDAO) Create(p *model.Product) error {
 	f.products[p.ID] = p
 	return nil
 }
-func (f *fakeProductDAO) CreateWithImage(p *model.Product, img *model.ProductImage) error {
-	if err := f.Create(p); err != nil {
+func (f *fakeProductDAO) CreateListing(l dao.NewListing) error {
+	if err := f.Create(l.Product); err != nil {
 		return err
 	}
-	if img != nil {
-		img.ProductID = p.ID
-		f.images[p.ID] = img
-		p.ImageURL = "/api/products/image"
+	if l.Image != nil {
+		l.Image.ProductID = l.Product.ID
+		f.images[l.Product.ID] = l.Image
+		l.Product.ImageURL = "/api/products/image"
 	}
+	l.Product.HasVideo = l.Video != nil
 	return nil
 }
 func (f *fakeProductDAO) FindByID(id uint) (*model.Product, error) {
@@ -67,7 +68,7 @@ func (f *fakeProductDAO) List(filter dao.ProductFilter) ([]model.Product, int64,
 	}
 	return out, int64(len(out)), nil
 }
-func (f *fakeProductDAO) ListLikedBy(userID uint, page, limit int) ([]model.Product, int64, error) {
+func (f *fakeProductDAO) ListLikedBy(userID uint, search model.ProductSearch, page, limit int) ([]model.Product, int64, error) {
 	return nil, 0, nil
 }
 func (f *fakeProductDAO) Update(p *model.Product) error {
@@ -167,6 +168,9 @@ func (f *fakeAIUsecase) ModerateImage(ctx context.Context, imageBytes []byte, mi
 
 func (f *fakeAIUsecase) ModerateListing(ctx context.Context, title, description string, image *ai.ImageInput) error {
 	return nil
+}
+func (f *fakeAIUsecase) SelectVideoSegment(ctx context.Context, req usecase.VideoSegmentRequest) (float64, error) {
+	return 0, nil
 }
 func (f *fakeAIUsecase) CheckTitle(ctx context.Context, title string) error { return nil }
 

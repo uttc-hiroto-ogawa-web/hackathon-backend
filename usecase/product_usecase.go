@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"hackathon-backend/ai"
@@ -56,6 +57,8 @@ type CreateProductInput struct {
 	Category    string
 	Condition   string
 	Image       *ImageUpload // 任意
+	// VideoDraftID は、AIで短縮した動画の下書きID(任意)。出品時に、その動画が商品に紐づく。
+	VideoDraftID string
 }
 
 // UpdateProductInput は商品編集時の入力データ(空文字/0は「変更なし」として扱う)。
@@ -72,8 +75,8 @@ type ProductUsecase interface {
 	GetProduct(id uint) (*model.Product, error)
 	GetProductImage(id uint) (*model.ProductImage, error)
 	ListProducts(filter dao.ProductFilter) ([]model.Product, int64, error)
-	ListMyProducts(sellerID uint, page, limit int) ([]model.Product, int64, error)
-	ListLikedProducts(userID uint, page, limit int) ([]model.Product, int64, error)
+	ListMyProducts(sellerID uint, search model.ProductSearch, page, limit int) ([]model.Product, int64, error)
+	ListLikedProducts(userID uint, search model.ProductSearch, page, limit int) ([]model.Product, int64, error)
 	UpdateProduct(ctx context.Context, id, sellerID uint, input UpdateProductInput) (*model.Product, error)
 	DeleteProduct(id, sellerID uint) error
 	LikeProduct(userID, productID uint) error
@@ -84,11 +87,24 @@ type ProductUsecase interface {
 type productUsecase struct {
 	productDAO dao.ProductDAO
 	likeDAO    dao.LikeDAO
-	aiUsecase  AIUsecase // 不適切コンテンツ自動検出に利用(nilの場合はモデレーションをスキップ)
+	aiUsecase  AIUsecase    // 不適切コンテンツ自動検出に利用(nilの場合はモデレーションをスキップ)
+	videoDAO   dao.VideoDAO // 商品動画の下書きの取得に利用(nilなら動画付きの出品は受け付けない)
 }
 
-func NewProductUsecase(productDAO dao.ProductDAO, likeDAO dao.LikeDAO, aiUsecase AIUsecase) ProductUsecase {
-	return &productUsecase{productDAO: productDAO, likeDAO: likeDAO, aiUsecase: aiUsecase}
+// ProductOption は NewProductUsecase の任意設定。
+type ProductOption func(*productUsecase)
+
+// WithVideoDAO は、動画付きの出品を扱えるようにする。
+func WithVideoDAO(videoDAO dao.VideoDAO) ProductOption {
+	return func(u *productUsecase) { u.videoDAO = videoDAO }
+}
+
+func NewProductUsecase(productDAO dao.ProductDAO, likeDAO dao.LikeDAO, aiUsecase AIUsecase, opts ...ProductOption) ProductUsecase {
+	u := &productUsecase{productDAO: productDAO, likeDAO: likeDAO, aiUsecase: aiUsecase}
+	for _, opt := range opts {
+		opt(u)
+	}
+	return u
 }
 
 func validateTitle(title string) error {
@@ -171,12 +187,28 @@ func (u *productUsecase) CreateProduct(ctx context.Context, sellerID uint, input
 		Status:      model.StatusOnSale,
 	}
 
-	var err error
-	if image != nil {
-		err = u.productDAO.CreateWithImage(product, image)
-	} else {
-		err = u.productDAO.Create(product)
+	// AIで短縮した動画があれば、商品に紐づける(元の動画はサーバーに残っておらず、保存されるのは短縮後の動画だけ)
+	var productVideo *model.ProductVideo
+	if input.VideoDraftID != "" {
+		if u.videoDAO == nil || !draftIDPattern.MatchString(input.VideoDraftID) {
+			return nil, invalid("video", "動画を扱えません。")
+		}
+		draft, err := u.videoDAO.FindDraft(input.VideoDraftID, sellerID, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		if draft == nil || !draft.HasClip() {
+			return nil, invalid("video", "短縮した動画が見つかりません。もう一度、動画を短縮してください。")
+		}
+		productVideo = &model.ProductVideo{
+			MimeType: draft.MimeType, DurationMs: draft.DurationMs, SizeBytes: len(draft.Data), Data: draft.Data,
+		}
 	}
+
+	err := u.productDAO.CreateListing(dao.NewListing{
+		Product: product, Image: image, Video: productVideo,
+		VideoDraftID: input.VideoDraftID, UserID: sellerID,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -222,8 +254,9 @@ func (u *productUsecase) ListProducts(filter dao.ProductFilter) ([]model.Product
 	return u.productDAO.List(filter)
 }
 
-func (u *productUsecase) ListMyProducts(sellerID uint, page, limit int) ([]model.Product, int64, error) {
+func (u *productUsecase) ListMyProducts(sellerID uint, search model.ProductSearch, page, limit int) ([]model.Product, int64, error) {
 	return u.productDAO.List(dao.ProductFilter{
+		ProductSearch:  search,
 		SellerID:       sellerID,
 		IncludeFlagged: true,
 		Page:           page,
@@ -231,8 +264,8 @@ func (u *productUsecase) ListMyProducts(sellerID uint, page, limit int) ([]model
 	})
 }
 
-func (u *productUsecase) ListLikedProducts(userID uint, page, limit int) ([]model.Product, int64, error) {
-	return u.productDAO.ListLikedBy(userID, page, limit)
+func (u *productUsecase) ListLikedProducts(userID uint, search model.ProductSearch, page, limit int) ([]model.Product, int64, error) {
+	return u.productDAO.ListLikedBy(userID, search, page, limit)
 }
 
 func (u *productUsecase) UpdateProduct(ctx context.Context, id, sellerID uint, input UpdateProductInput) (*model.Product, error) {

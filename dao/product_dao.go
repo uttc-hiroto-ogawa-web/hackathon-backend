@@ -5,15 +5,14 @@ import (
 	"fmt"
 
 	"hackathon-backend/model"
-	"hackathon-backend/util"
 
 	"gorm.io/gorm"
 )
 
 // ProductFilter は商品一覧取得時の検索条件。
 type ProductFilter struct {
-	Category string
-	Keyword  string
+	// Search はキーワード・除外キーワード・カテゴリ・価格/日時/状態の絞り込みと並べ替え。
+	model.ProductSearch
 	// Status が空文字のときはステータスで絞り込まない(マイページの「出品した商品」用)。
 	Status   model.ProductStatus
 	SellerID uint
@@ -23,14 +22,24 @@ type ProductFilter struct {
 	Limit          int
 }
 
+// NewListing は出品1件分の保存内容。Image / Video は任意。
+type NewListing struct {
+	Product      *model.Product
+	Image        *model.ProductImage
+	Video        *model.ProductVideo
+	VideoDraftID string
+	UserID       uint
+}
+
 type ProductDAO interface {
 	Create(product *model.Product) error
-	// CreateWithImage は商品と画像を1トランザクションで保存し、product.ImageURL を設定する。
-	CreateWithImage(product *model.Product, image *model.ProductImage) error
+	// CreateListing は商品・画像・動画を1トランザクションで保存し、product.ImageURL / HasVideo を設定する。
+	// 動画の下書き(VideoDraftID)があれば、同じトランザクションで削除する(動画は商品に移る)。
+	CreateListing(listing NewListing) error
 	FindByID(id uint) (*model.Product, error)
 	FindImage(productID uint) (*model.ProductImage, error)
 	List(filter ProductFilter) ([]model.Product, int64, error)
-	ListLikedBy(userID uint, page, limit int) ([]model.Product, int64, error)
+	ListLikedBy(userID uint, search model.ProductSearch, page, limit int) ([]model.Product, int64, error)
 	Update(product *model.Product) error
 	Delete(id uint) error
 	// DeleteUnsold は売却済みでない場合だけ商品を削除し、削除できたかを返す。
@@ -65,24 +74,36 @@ func (d *productDAO) Create(product *model.Product) error {
 	return d.db.Omit("Seller").Create(product).Error
 }
 
-func (d *productDAO) CreateWithImage(product *model.Product, image *model.ProductImage) error {
+func (d *productDAO) CreateListing(l NewListing) error {
 	return d.db.Transaction(func(tx *gorm.DB) error {
+		product := l.Product
+		product.HasVideo = l.Video != nil
 		if err := tx.Omit("Seller").Create(product).Error; err != nil {
 			return err
 		}
-		if image == nil {
-			return nil
+		if l.Image != nil {
+			l.Image.ProductID = product.ID
+			if err := tx.Create(l.Image).Error; err != nil {
+				return err
+			}
+			imageURL := fmt.Sprintf("/api/products/%d/image", product.ID)
+			if err := tx.Model(&model.Product{}).Where("id = ?", product.ID).
+				Update("image_url", imageURL).Error; err != nil {
+				return err
+			}
+			product.ImageURL = imageURL
 		}
-		image.ProductID = product.ID
-		if err := tx.Create(image).Error; err != nil {
-			return err
+		if l.Video != nil {
+			l.Video.ProductID = product.ID
+			if err := tx.Create(l.Video).Error; err != nil {
+				return err
+			}
 		}
-		imageURL := fmt.Sprintf("/api/products/%d/image", product.ID)
-		if err := tx.Model(&model.Product{}).Where("id = ?", product.ID).
-			Update("image_url", imageURL).Error; err != nil {
-			return err
+		if l.VideoDraftID != "" {
+			if err := tx.Where("id = ? AND user_id = ?", l.VideoDraftID, l.UserID).Delete(&model.VideoDraft{}).Error; err != nil {
+				return err
+			}
 		}
-		product.ImageURL = imageURL
 		return nil
 	})
 }
@@ -122,16 +143,10 @@ func (d *productDAO) List(filter ProductFilter) ([]model.Product, int64, error) 
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)
 	}
-	if filter.Category != "" {
-		query = query.Where("category = ?", filter.Category)
-	}
 	if filter.SellerID != 0 {
 		query = query.Where("seller_id = ?", filter.SellerID)
 	}
-	if filter.Keyword != "" {
-		like := "%" + util.EscapeLike(filter.Keyword) + "%"
-		query = query.Where("(title LIKE ? OR description LIKE ?)", like, like)
-	}
+	query = applyProductSearch(query, "products", filter.ProductSearch)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -142,7 +157,7 @@ func (d *productDAO) List(filter ProductFilter) ([]model.Product, int64, error) 
 
 	var products []model.Product
 	err := query.Preload("Seller").
-		Order("created_at DESC, id DESC").
+		Order(productOrderClause("products", filter.ProductSearch)).
 		Limit(limit).Offset(offset).
 		Find(&products).Error
 	if err != nil {
@@ -152,11 +167,12 @@ func (d *productDAO) List(filter ProductFilter) ([]model.Product, int64, error) 
 	return products, total, nil
 }
 
-// ListLikedBy は指定ユーザーが「いいね」した商品を、いいねした新しい順に返す。
-func (d *productDAO) ListLikedBy(userID uint, page, limit int) ([]model.Product, int64, error) {
+// ListLikedBy は指定ユーザーが「いいね」した商品を、検索条件で絞り込み・並べ替えて返す。
+func (d *productDAO) ListLikedBy(userID uint, search model.ProductSearch, page, limit int) ([]model.Product, int64, error) {
 	query := d.db.Model(&model.Product{}).
 		Joins("JOIN likes ON likes.product_id = products.id").
 		Where("likes.user_id = ? AND products.is_flagged = ?", userID, false)
+	query = applyProductSearch(query, "products", search)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -167,7 +183,7 @@ func (d *productDAO) ListLikedBy(userID uint, page, limit int) ([]model.Product,
 
 	var products []model.Product
 	err := query.Select("products.*").Preload("Seller").
-		Order("likes.created_at DESC, likes.id DESC").
+		Order(productOrderClause("products", search)).
 		Limit(limit).Offset(offset).
 		Find(&products).Error
 	if err != nil {

@@ -54,8 +54,12 @@ func (ctl *PurchaseController) ListMyPurchases(c *gin.Context) {
 	}
 
 	page, limit := parsePaging(c, 20)
+	search, ok := bindProductSearch(c)
+	if !ok {
+		return
+	}
 
-	purchases, total, err := ctl.purchaseUsecase.ListPurchaseHistory(buyerID, page, limit)
+	purchases, total, err := ctl.purchaseUsecase.ListPurchaseHistory(buyerID, search, page, limit)
 	if err != nil {
 		writeUsecaseError(c, err)
 		return

@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"hackathon-backend/dao"
+	"hackathon-backend/model"
 )
 
 // Notifications はヘッダーのマーク表示に使う集計値。
@@ -14,7 +15,7 @@ type Notifications struct {
 type ActivityUsecase interface {
 	GetNotifications(userID uint) (*Notifications, error)
 	// ListSales は売れた商品の一覧。IsNew は「前回マイページで確認した後に売れたか」。
-	ListSales(userID uint, page, limit int) ([]dao.SaleSummary, int64, error)
+	ListSales(userID uint, search model.ProductSearch, page, limit int) ([]dao.SaleSummary, int64, error)
 	MarkSalesSeen(userID uint) error
 }
 
@@ -47,7 +48,7 @@ func (u *activityUsecase) GetNotifications(userID uint) (*Notifications, error) 
 	return &Notifications{UnreadMessages: unread, NewSales: sales}, nil
 }
 
-func (u *activityUsecase) ListSales(userID uint, page, limit int) ([]dao.SaleSummary, int64, error) {
+func (u *activityUsecase) ListSales(userID uint, search model.ProductSearch, page, limit int) ([]dao.SaleSummary, int64, error) {
 	user, err := u.userDAO.FindByID(userID)
 	if err != nil {
 		return nil, 0, err
@@ -55,7 +56,7 @@ func (u *activityUsecase) ListSales(userID uint, page, limit int) ([]dao.SaleSum
 	if user == nil {
 		return nil, 0, ErrUserNotFound
 	}
-	items, total, err := u.purchaseDAO.ListBySeller(userID, page, limit)
+	items, total, err := u.purchaseDAO.ListBySeller(userID, search, page, limit)
 	if err != nil {
 		return nil, 0, err
 	}

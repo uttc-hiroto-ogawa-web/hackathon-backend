@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS products (
     category        VARCHAR(50),
     `condition`     VARCHAR(50),
     image_url       VARCHAR(512),
+    has_video       BOOLEAN NOT NULL DEFAULT FALSE,
     status          VARCHAR(20) NOT NULL DEFAULT 'on_sale',
     is_flagged      BOOLEAN NOT NULL DEFAULT FALSE,
     like_count      INT NOT NULL DEFAULT 0,
@@ -78,6 +79,10 @@ CREATE TABLE IF NOT EXISTS products (
     INDEX idx_products_created_at (created_at),
     INDEX idx_products_status_category (status, category),
     INDEX idx_products_list (is_flagged, status, created_at),
+    -- 検索の並べ替え(価格・いいね数)と、出品者ページ・マイページの絞り込み用
+    INDEX idx_products_list_price (is_flagged, status, price),
+    INDEX idx_products_list_likes (is_flagged, status, like_count),
+    INDEX idx_products_seller_list (seller_id, status, created_at),
 
     CONSTRAINT chk_products_price CHECK (price >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -207,5 +212,51 @@ CREATE TABLE IF NOT EXISTS price_snapshots (
     CONSTRAINT fk_price_snapshots_product
         FOREIGN KEY (product_id)
         REFERENCES products(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- AIで10秒に短縮した商品動画(永続保存するのは短縮後の動画だけ。元の動画は保存しない)
+CREATE TABLE IF NOT EXISTS product_videos (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    product_id      BIGINT UNSIGNED NOT NULL,
+    mime_type       VARCHAR(50) NOT NULL,
+    duration_ms     INT NOT NULL,
+    size_bytes      INT NOT NULL,
+    data            LONGBLOB NOT NULL,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_product_videos_product_id (product_id),
+
+    CONSTRAINT fk_product_videos_product
+        FOREIGN KEY (product_id)
+        REFERENCES products(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- 出品フォームで作成中の、短縮動画の一時保存(出品すると product_videos へ移して削除。期限切れは自動で削除)
+-- attempts は、AIへの短縮依頼の回数(最初の1回 + 追加2回 = 最大3回)をサーバー側で数えるためのもの
+CREATE TABLE IF NOT EXISTS video_drafts (
+    id              VARCHAR(36) NOT NULL,
+    user_id         BIGINT UNSIGNED NOT NULL,
+    attempts        INT NOT NULL DEFAULT 0,
+    start_ms        INT NOT NULL DEFAULT 0,
+    duration_ms     INT NOT NULL DEFAULT 0,
+    mime_type       VARCHAR(50) NOT NULL DEFAULT '',
+    data            LONGBLOB,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+                    ON UPDATE CURRENT_TIMESTAMP(6),
+    expires_at      DATETIME(6) NOT NULL,
+
+    PRIMARY KEY (id),
+    INDEX idx_video_drafts_user_id (user_id),
+    INDEX idx_video_drafts_expires_at (expires_at),
+
+    CONSTRAINT fk_video_drafts_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

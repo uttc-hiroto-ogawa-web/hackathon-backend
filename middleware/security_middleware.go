@@ -20,9 +20,15 @@ func SecurityHeadersMiddleware() gin.HandlerFunc {
 }
 
 // BodyLimitMiddleware はリクエストボディの上限を設け、巨大なリクエストによるメモリ枯渇を防ぐ。
-func BodyLimitMiddleware(maxBytes int64) gin.HandlerFunc {
+// overrides はルート(例: "/api/ai/shorten-video")ごとの個別の上限で、動画のアップロードなど大きなボディを
+// 受け取るルートだけ引き上げるために使う(それ以外は defaultMax のまま)。
+func BodyLimitMiddleware(defaultMax int64, overrides map[string]int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		limit := defaultMax
+		if v, ok := overrides[c.FullPath()]; ok {
+			limit = v
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		c.Next()
 	}
 }

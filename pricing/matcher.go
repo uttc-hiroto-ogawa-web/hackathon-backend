@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 )
@@ -68,6 +69,10 @@ func (m *Matcher) Filter(ctx context.Context, ref Image, candidates []Candidate)
 			defer wg.Done()
 			defer func() { <-sem }()
 			kept, err := m.filterBatch(ctx, ref, batch)
+			if err != nil {
+				// 原因調査のため記録する(画像データや外部の文字列は出さない)
+				log.Printf("pricing: image match batch failed: %v", err)
+			}
 			results[i] = batchResult{kept: kept, failed: err != nil}
 		}(i, batch)
 	}

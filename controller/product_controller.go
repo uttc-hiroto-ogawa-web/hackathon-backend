@@ -4,8 +4,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
-	"unicode/utf8"
 
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
@@ -30,6 +28,8 @@ type createProductForm struct {
 	Price       int    `form:"price"`
 	Category    string `form:"category"`
 	Condition   string `form:"condition"`
+	// VideoDraftID は、AIで短縮した動画の下書きID(任意)。
+	VideoDraftID string `form:"video_draft_id"`
 }
 
 // readUploadedImage はフォームの "image" ファイルを読み込む。未添付なら nil。
@@ -73,12 +73,13 @@ func (ctl *ProductController) CreateProduct(c *gin.Context) {
 	}
 
 	product, err := ctl.productUsecase.CreateProduct(c.Request.Context(), sellerID, usecase.CreateProductInput{
-		Title:       form.Title,
-		Description: form.Description,
-		Price:       form.Price,
-		Category:    form.Category,
-		Condition:   form.Condition,
-		Image:       image,
+		Title:        form.Title,
+		Description:  form.Description,
+		Price:        form.Price,
+		Category:     form.Category,
+		Condition:    form.Condition,
+		Image:        image,
+		VideoDraftID: form.VideoDraftID,
 	})
 	if err != nil {
 		writeUsecaseError(c, err)
@@ -102,23 +103,21 @@ func respondProductList(c *gin.Context, products []model.Product, total int64, p
 	})
 }
 
-// ListProducts は商品一覧取得API(カテゴリ・キーワード・ページネーション対応)。公開API。
+// ListProducts は商品一覧取得API(公開)。
+// 検索条件はクエリで指定する: keyword / exclude(除外) / category / condition(カンマ区切り) /
+// min_price / max_price / listed_from / listed_to / sort / order。どれも省略でき、キーワードだけ・カテゴリだけでも使える。
 func (ctl *ProductController) ListProducts(c *gin.Context) {
 	page, limit := parsePaging(c, 20)
-
-	// 検索キーワードの長さ上限(フロントの入力欄と同じ50文字)。LIKE検索を重くする長大な入力を弾く。
-	keyword := strings.TrimSpace(c.Query("keyword"))
-	if utf8.RuneCountInString(keyword) > 50 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "検索キーワードは50文字以内で入力してください。", "code": "VALIDATION_ERROR", "field": "keyword"})
+	search, ok := bindProductSearch(c)
+	if !ok {
 		return
 	}
 
 	filter := dao.ProductFilter{
-		Category: c.Query("category"),
-		Keyword:  keyword,
-		Status:   model.StatusOnSale, // 一覧では販売中の商品のみデフォルト表示
-		Page:     page,
-		Limit:    limit,
+		ProductSearch: search,
+		Status:        model.StatusOnSale, // 一覧では販売中の商品のみデフォルト表示
+		Page:          page,
+		Limit:         limit,
 	}
 	// 公開一覧で指定できるのは on_sale / sold のみ。
 	if s := model.ProductStatus(c.Query("status")); s == model.StatusOnSale || s == model.StatusSold {
@@ -138,14 +137,26 @@ func (ctl *ProductController) ListProducts(c *gin.Context) {
 	respondProductList(c, products, total, page, limit)
 }
 
-// ListMyProducts はログインユーザー自身が出品した商品(売却済み・要確認も含む)を返す。
-func (ctl *ProductController) ListMyProducts(c *gin.Context) {
-	userID, ok := requireUserID(c)
-	if !ok {
+// ListSellerProducts は出品者の情報ページ用に、その出品者が「現在出品している(販売中の)」商品を返す。公開API。
+// 販売中以外・不適切フラグ付きの商品は返さない。検索条件は ListProducts と同じ。
+func (ctl *ProductController) ListSellerProducts(c *gin.Context) {
+	sellerID, err := parseUintParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user id"})
 		return
 	}
 	page, limit := parsePaging(c, 20)
-	products, total, err := ctl.productUsecase.ListMyProducts(userID, page, limit)
+	search, ok := bindProductSearch(c)
+	if !ok {
+		return
+	}
+	products, total, err := ctl.productUsecase.ListProducts(dao.ProductFilter{
+		ProductSearch: search,
+		Status:        model.StatusOnSale,
+		SellerID:      sellerID,
+		Page:          page,
+		Limit:         limit,
+	})
 	if err != nil {
 		writeUsecaseError(c, err)
 		return
@@ -153,14 +164,37 @@ func (ctl *ProductController) ListMyProducts(c *gin.Context) {
 	respondProductList(c, products, total, page, limit)
 }
 
-// ListMyLikedProducts はログインユーザーが「いいね」した商品を返す。
+// ListMyProducts はログインユーザー自身が出品した商品(売却済み・要確認も含む)を返す。検索条件は ListProducts と同じ。
+func (ctl *ProductController) ListMyProducts(c *gin.Context) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	page, limit := parsePaging(c, 20)
+	search, ok := bindProductSearch(c)
+	if !ok {
+		return
+	}
+	products, total, err := ctl.productUsecase.ListMyProducts(userID, search, page, limit)
+	if err != nil {
+		writeUsecaseError(c, err)
+		return
+	}
+	respondProductList(c, products, total, page, limit)
+}
+
+// ListMyLikedProducts はログインユーザーが「いいね」した商品を返す。検索条件は ListProducts と同じ。
 func (ctl *ProductController) ListMyLikedProducts(c *gin.Context) {
 	userID, ok := requireUserID(c)
 	if !ok {
 		return
 	}
 	page, limit := parsePaging(c, 20)
-	products, total, err := ctl.productUsecase.ListLikedProducts(userID, page, limit)
+	search, ok := bindProductSearch(c)
+	if !ok {
+		return
+	}
+	products, total, err := ctl.productUsecase.ListLikedProducts(userID, search, page, limit)
 	if err != nil {
 		writeUsecaseError(c, err)
 		return

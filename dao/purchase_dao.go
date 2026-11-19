@@ -13,9 +13,11 @@ type PurchaseDAO interface {
 	Create(purchase *model.Purchase) error
 	FindByID(id uint) (*model.Purchase, error)
 	FindByProductID(productID uint) (*model.Purchase, error)
-	ListByBuyer(buyerID uint, page, limit int) ([]model.Purchase, int64, error)
+	// ListByBuyer は購入履歴。search は購入した商品に対する検索条件。
+	ListByBuyer(buyerID uint, search model.ProductSearch, page, limit int) ([]model.Purchase, int64, error)
 	// ListBySeller は、出品者の商品が売れた記録(購入者名・配送先付き)を新しい順に返す。
-	ListBySeller(sellerID uint, page, limit int) ([]SaleSummary, int64, error)
+	// search は売れた商品に対する検索条件(商品名・価格・出品日時・状態・いいね数)。
+	ListBySeller(sellerID uint, search model.ProductSearch, page, limit int) ([]SaleSummary, int64, error)
 	// CountSoldSince は since より後に売れた出品者の商品数(sinceがnilなら全件)。
 	CountSoldSince(sellerID uint, since *time.Time) (int64, error)
 }
@@ -71,8 +73,11 @@ func (d *purchaseDAO) FindByProductID(productID uint) (*model.Purchase, error) {
 	return &purchase, nil
 }
 
-func (d *purchaseDAO) ListByBuyer(buyerID uint, page, limit int) ([]model.Purchase, int64, error) {
-	query := d.db.Model(&model.Purchase{}).Where("buyer_id = ?", buyerID)
+func (d *purchaseDAO) ListByBuyer(buyerID uint, search model.ProductSearch, page, limit int) ([]model.Purchase, int64, error) {
+	query := d.db.Model(&model.Purchase{}).
+		Joins("JOIN products ON products.id = purchases.product_id").
+		Where("purchases.buyer_id = ?", buyerID)
+	query = applyProductSearch(query, "products", search)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -82,7 +87,8 @@ func (d *purchaseDAO) ListByBuyer(buyerID uint, page, limit int) ([]model.Purcha
 	_, limit, offset := normalizePaging(page, limit)
 
 	var purchases []model.Purchase
-	err := query.Preload("Product").Order("purchased_at DESC, id DESC").
+	err := query.Select("purchases.*").Preload("Product").Preload("Product.Seller").
+		Order(productOrderClause("products", search)).
 		Limit(limit).Offset(offset).Find(&purchases).Error
 	if err != nil {
 		return nil, 0, err
@@ -97,19 +103,20 @@ func (d *purchaseDAO) salesQuery(sellerID uint) *gorm.DB {
 		Where("pr.seller_id = ?", sellerID)
 }
 
-func (d *purchaseDAO) ListBySeller(sellerID uint, page, limit int) ([]SaleSummary, int64, error) {
+func (d *purchaseDAO) ListBySeller(sellerID uint, search model.ProductSearch, page, limit int) ([]SaleSummary, int64, error) {
+	base := func() *gorm.DB { return applyProductSearch(d.salesQuery(sellerID), "pr", search) }
 	var total int64
-	if err := d.salesQuery(sellerID).Count(&total).Error; err != nil {
+	if err := base().Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	_, limit, offset := normalizePaging(page, limit)
 
 	var items []SaleSummary
-	err := d.salesQuery(sellerID).
+	err := base().
 		Select("pu.id AS purchase_id, pr.id AS product_id, pr.title AS product_title, pr.price AS price, " +
 			"pr.image_url AS image_url, bu.id AS buyer_id, bu.username AS buyer_name, (bu.deleted_at IS NOT NULL) AS buyer_deleted, " +
 			"pu.shipping_address AS shipping_address, pu.purchased_at AS purchased_at").
-		Order("pu.purchased_at DESC, pu.id DESC").
+		Order(productOrderClause("pr", search)).
 		Limit(limit).Offset(offset).
 		Scan(&items).Error
 	if err != nil {

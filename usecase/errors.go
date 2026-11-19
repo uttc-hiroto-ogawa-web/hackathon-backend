@@ -20,6 +20,13 @@ var (
 	// 価格分布: 取得元(楽天・Yahoo!)の認証情報が未設定 / 画像照合(AI)が使えない
 	ErrPriceNotConfigured = errors.New("price sources are not configured")
 	ErrPriceUnavailable   = errors.New("price distribution is unavailable")
+	// 商品動画
+	ErrVideoUnavailable      = errors.New("video processing is not available") // ffmpegが使えない等
+	ErrVideoBusy             = errors.New("video processing is busy")
+	ErrVideoAIFailed         = errors.New("video analysis by AI failed")
+	ErrVideoAttemptsExceeded = errors.New("video shortening attempts exceeded")
+	ErrVideoDraftNotFound    = errors.New("video draft not found or expired")
+	ErrVideoNotFound         = errors.New("video not found")
 	// 退会済みのアカウント(ログイン・登録はできず、復旧(restore)だけが可能)
 	ErrAccountDeleted = errors.New("account has been deleted")
 	// 出品中(未売却)の商品が残っているため退会できない

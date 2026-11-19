@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"hackathon-backend/middleware"
+	"hackathon-backend/model"
 	"hackathon-backend/usecase"
 
 	"github.com/gin-gonic/gin"
@@ -25,6 +26,28 @@ func parsePaging(c *gin.Context, defaultLimit int) (int, int) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", strconv.Itoa(defaultLimit)))
 	return page, limit
+}
+
+// bindProductSearch はクエリの検索条件を検証して読み取る。不正なら400を返して false を返す。
+// 全ての商品リスト(トップ・出品者ページ・マイページ)で共通に使う。
+func bindProductSearch(c *gin.Context) (model.ProductSearch, bool) {
+	search, err := usecase.ParseProductSearch(usecase.RawProductSearch{
+		Keyword:    c.Query("keyword"),
+		Exclude:    c.Query("exclude"),
+		Category:   c.Query("category"),
+		Condition:  c.Query("condition"),
+		MinPrice:   c.Query("min_price"),
+		MaxPrice:   c.Query("max_price"),
+		ListedFrom: c.Query("listed_from"),
+		ListedTo:   c.Query("listed_to"),
+		Sort:       c.Query("sort"),
+		Order:      c.Query("order"),
+	})
+	if err != nil {
+		writeUsecaseError(c, err)
+		return model.ProductSearch{}, false
+	}
+	return search, true
 }
 
 func requireUserID(c *gin.Context) (uint, bool) {
@@ -83,7 +106,20 @@ func writeUsecaseError(c *gin.Context, err error) {
 			"code":  "MODERATION_UNAVAILABLE",
 		})
 	case errors.Is(err, usecase.ErrAIUnavailable):
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "AI機能は現在利用できません。"})
+		// 機能ごとの503には必ずcodeを付ける(フロントは「code無しの503」だけをサイト全体の障害として全画面表示する)
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "AI機能は現在利用できません。", "code": "AI_UNAVAILABLE"})
+	case errors.Is(err, usecase.ErrVideoUnavailable):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "動画の処理機能は現在利用できません。", "code": "VIDEO_UNAVAILABLE"})
+	case errors.Is(err, usecase.ErrVideoBusy):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "動画の処理が混み合っています。しばらく待ってから、もう一度お試しください。", "code": "VIDEO_BUSY"})
+	case errors.Is(err, usecase.ErrVideoAIFailed):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "AIによる動画の短縮に失敗しました。時間をおいて、もう一度お試しください。(回数は消費されません)", "code": "VIDEO_AI_FAILED"})
+	case errors.Is(err, usecase.ErrVideoAttemptsExceeded):
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "動画の短縮は、最初の1回と追加の2回までです。これ以上は依頼できません。", "code": "VIDEO_ATTEMPTS_EXCEEDED"})
+	case errors.Is(err, usecase.ErrVideoDraftNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "短縮した動画の保管期限が切れたか、見つかりません。もう一度、動画を短縮してください。", "code": "VIDEO_DRAFT_NOT_FOUND"})
+	case errors.Is(err, usecase.ErrVideoNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "video not found"})
 	default:
 		log.Printf("[error] %s %s: %v", c.Request.Method, c.Request.URL.Path, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})

@@ -37,7 +37,11 @@ func (ctl *ActivityController) ListMySales(c *gin.Context) {
 		return
 	}
 	page, limit := parsePaging(c, 20)
-	items, total, err := ctl.activityUsecase.ListSales(userID, page, limit)
+	search, ok := bindProductSearch(c)
+	if !ok {
+		return
+	}
+	items, total, err := ctl.activityUsecase.ListSales(userID, search, page, limit)
 	if err != nil {
 		writeUsecaseError(c, err)
 		return

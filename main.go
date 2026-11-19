@@ -145,6 +145,7 @@ func migrateSchema(db *gorm.DB) error {
 		{&model.User{}, "Address"},
 		{&model.User{}, "SalesSeenAt"},
 		{&model.User{}, "DeletedAt"},
+		{&model.Product{}, "HasVideo"},
 	}
 	for _, col := range columns {
 		if migrator.HasColumn(col.model, col.field) {
@@ -153,7 +154,10 @@ func migrateSchema(db *gorm.DB) error {
 		if err := migrator.AddColumn(col.model, col.field); err != nil {
 			return fmt.Errorf("add column %s: %w", col.field, err)
 		}
-		log.Printf("[db] added column users.%s", col.field)
+		log.Printf("[db] added column %T.%s", col.model, col.field)
+	}
+	if err := ensureProductIndexes(db); err != nil {
+		return err
 	}
 	return relaxUserEmailUniqueness(db)
 }
@@ -248,4 +252,26 @@ func initGeminiClient(cfg *config.Config) *ai.GeminiClient {
 	}
 	log.Printf("[ai] Gemini ready: project=%s location=%s model=%s", cfg.GeminiProjectID, cfg.GeminiLocation, cfg.GeminiModel)
 	return client
+}
+
+// ensureProductIndexes は、既存のproductsテーブル(旧バージョンで作成済み)に、検索の並べ替え・絞り込み用のインデックスを補う。
+// 新規のDBでは init.sql の CREATE TABLE が作るので、ここでは「無ければ作る」だけを行う。
+func ensureProductIndexes(db *gorm.DB) error {
+	indexes := []struct{ name, columns string }{
+		{"idx_products_list_price", "is_flagged, status, price"},
+		{"idx_products_list_likes", "is_flagged, status, like_count"},
+		{"idx_products_seller_list", "seller_id, status, created_at"},
+	}
+	migrator := db.Migrator()
+	for _, idx := range indexes {
+		if migrator.HasIndex(&model.Product{}, idx.name) {
+			continue
+		}
+		// 名前・列は上の定数だけ(ユーザー入力ではない)
+		if err := db.Exec("CREATE INDEX " + idx.name + " ON products (" + idx.columns + ")").Error; err != nil {
+			return fmt.Errorf("create index %s: %w", idx.name, err)
+		}
+		log.Printf("[db] created index products.%s", idx.name)
+	}
+	return nil
 }

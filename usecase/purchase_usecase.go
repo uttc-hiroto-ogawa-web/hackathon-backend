@@ -17,7 +17,7 @@ type PurchaseUsecase interface {
 	// PurchaseProduct は決済API連携なしの購入確定フロー。
 	// 商品の在庫状態(on_sale)チェック→購入レコード作成→商品ステータス更新をトランザクションで行う。
 	PurchaseProduct(buyerID, productID uint, shippingAddress string) (*model.Purchase, error)
-	ListPurchaseHistory(buyerID uint, page, limit int) ([]model.Purchase, int64, error)
+	ListPurchaseHistory(buyerID uint, search model.ProductSearch, page, limit int) ([]model.Purchase, int64, error)
 }
 
 type purchaseUsecase struct {
@@ -87,6 +87,6 @@ func (u *purchaseUsecase) PurchaseProduct(buyerID, productID uint, shippingAddre
 	return purchase, nil
 }
 
-func (u *purchaseUsecase) ListPurchaseHistory(buyerID uint, page, limit int) ([]model.Purchase, int64, error) {
-	return u.purchaseDAO.ListByBuyer(buyerID, page, limit)
+func (u *purchaseUsecase) ListPurchaseHistory(buyerID uint, search model.ProductSearch, page, limit int) ([]model.Purchase, int64, error) {
+	return u.purchaseDAO.ListByBuyer(buyerID, search, page, limit)
 }

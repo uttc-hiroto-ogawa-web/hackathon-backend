@@ -3,6 +3,7 @@ package pricing
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 	"time"
 )
@@ -64,6 +65,7 @@ func (s *Service) Analyze(ctx context.Context, query string, ref Image) (*Result
 		usable++
 		cands, err := src.Search(ctx, query, PerSourceLimit)
 		if err != nil {
+			log.Printf("pricing: source %s search failed: %v", src.ID(), err)
 			sr.Status = "error"
 			res.Sources = append(res.Sources, sr)
 			continue
