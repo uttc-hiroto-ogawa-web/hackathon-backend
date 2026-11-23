@@ -60,6 +60,11 @@ type Config struct {
 	// MaxConcurrentVideoJobs は同時に処理する動画の数(メモリ・CPUを守る)。
 	MaxConcurrentVideoJobs int
 
+	// AIDailyTokenLimit は1ユーザーの1日のAI利用上限(トークン)。0なら「1商品の出品の最大利用量×3」(usecase.DefaultAIDailyTokenLimit)。
+	AIDailyTokenLimit int64
+	// AuditRetentionDays は監査ログを残す日数(0以下なら削除しない)。
+	AuditRetentionDays int
+
 	// MaxConcurrentRequests は同時に処理するリクエスト数の上限(超えると503 SERVICE_OVERLOADED)。0で無効。
 	MaxConcurrentRequests int
 
@@ -120,6 +125,9 @@ func Load() *Config {
 		FFmpegPath:             getEnv("FFMPEG_PATH", "ffmpeg"),
 		FFprobePath:            getEnv("FFPROBE_PATH", "ffprobe"),
 		MaxConcurrentVideoJobs: atoiOr(getEnv("MAX_CONCURRENT_VIDEO_JOBS", "2"), 2),
+
+		AIDailyTokenLimit:  int64(atoiOr(getEnv("AI_DAILY_TOKEN_LIMIT", "0"), 0)),
+		AuditRetentionDays: atoiOr(getEnv("AUDIT_RETENTION_DAYS", "90"), 90),
 
 		MaxConcurrentRequests: atoiOr(getEnv("MAX_CONCURRENT_REQUESTS", "200"), 200),
 

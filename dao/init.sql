@@ -260,3 +260,58 @@ CREATE TABLE IF NOT EXISTS video_drafts (
         REFERENCES users(id)
         ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- 商品ページのアクセス記録(アクセス数ランキング用)。同じユーザー・商品・日(日本時間)は1件
+CREATE TABLE IF NOT EXISTS product_views (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    product_id      BIGINT UNSIGNED NOT NULL,
+    user_id         BIGINT UNSIGNED NOT NULL,
+    view_date       DATE NOT NULL,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_product_views_day (product_id, user_id, view_date),
+    INDEX idx_product_views_user_id (user_id),
+
+    CONSTRAINT fk_product_views_product
+        FOREIGN KEY (product_id)
+        REFERENCES products(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_product_views_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- ユーザーごと・日ごと(日本時間)のAI利用量(Geminiのトークン数)。1日の利用上限の判定に使う
+CREATE TABLE IF NOT EXISTS ai_usage_daily (
+    user_id         BIGINT UNSIGNED NOT NULL,
+    usage_date      CHAR(10) NOT NULL,
+    tokens          BIGINT NOT NULL DEFAULT 0,
+    calls           INT NOT NULL DEFAULT 0,
+    updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (user_id, usage_date),
+    INDEX idx_ai_usage_daily_date (usage_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- 監査ログ。リクエスト本文・トークン・パスワードは記録しない。ユーザーが退会しても残す(外部キーは付けない)
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    user_id         BIGINT UNSIGNED NULL,
+    type            VARCHAR(20) NOT NULL,
+    action          VARCHAR(100) NOT NULL,
+    status          INT NOT NULL,
+    ip              VARCHAR(45) NOT NULL DEFAULT '',
+    user_agent      VARCHAR(200) NOT NULL DEFAULT '',
+    detail          VARCHAR(255) NOT NULL DEFAULT '',
+
+    PRIMARY KEY (id),
+    INDEX idx_audit_logs_created_at (created_at),
+    INDEX idx_audit_logs_user_created (user_id, created_at),
+    INDEX idx_audit_logs_type_created (type, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

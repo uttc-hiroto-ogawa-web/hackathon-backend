@@ -200,7 +200,12 @@ type listingPayload struct {
 	Description string `json:"description,omitempty"`
 }
 
+// ModerateListing は出品時の審査。安全のために必須なので、日次のAI利用上限に達していても実行する(使った量は記録される)。
 func (u *aiUsecase) ModerateListing(ctx context.Context, title, description string, image *ai.ImageInput) error {
+	return u.moderate(ai.Essential(ctx), title, description, image)
+}
+
+func (u *aiUsecase) moderate(ctx context.Context, title, description string, image *ai.ImageInput) error {
 	// 1) 明らかな禁止語は、AIを通さず機械的に拒否する(AIの判定ゆれ・インジェクションに左右されない)
 	if util.ContainsProhibitedKeyword(title) || util.ContainsProhibitedKeyword(description) {
 		return &ProhibitedError{Category: "other_illegal"}
@@ -237,8 +242,9 @@ func (u *aiUsecase) ModerateListing(ctx context.Context, title, description stri
 	return nil
 }
 
+// CheckTitle は入力中の商品名の事前確認。任意の機能なので、日次のAI利用上限の対象になる。
 func (u *aiUsecase) CheckTitle(ctx context.Context, title string) error {
-	return u.ModerateListing(ctx, title, "", nil)
+	return u.moderate(ctx, title, "", nil)
 }
 
 // moderationFailure は、審査を実行できなかった(AI未設定・通信エラー・解釈不能な応答)ときの扱い。
@@ -334,6 +340,9 @@ func (u *aiUsecase) SelectVideoSegment(ctx context.Context, req VideoSegmentRequ
 
 	text, err := u.client.Generate(ctx, aiReq)
 	if err != nil {
+		if errors.Is(err, ai.ErrQuotaExceeded) {
+			return 0, err // 日次の利用上限。回数は消費されず、利用者には上限に達したことを伝える
+		}
 		log.Printf("[video] gemini call failed: %v", err)
 		return 0, ErrVideoAIFailed
 	}

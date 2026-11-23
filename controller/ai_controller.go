@@ -1,8 +1,10 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 
+	"hackathon-backend/ai"
 	"hackathon-backend/usecase"
 
 	"github.com/gin-gonic/gin"
@@ -124,7 +126,7 @@ func (ctl *AIController) CheckTitle(c *gin.Context) {
 
 // writeAIError はAI呼び出し失敗を502で返す(詳細はログのみ。APIの応答本文をクライアントへ漏らさない)。
 func writeAIError(c *gin.Context, err error) {
-	if err == usecase.ErrAIUnavailable {
+	if err == usecase.ErrAIUnavailable || errors.Is(err, ai.ErrQuotaExceeded) {
 		writeUsecaseError(c, err)
 		return
 	}

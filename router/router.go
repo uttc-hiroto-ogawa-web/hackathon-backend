@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"hackathon-backend/ai"
+	"hackathon-backend/audit"
 	"hackathon-backend/config"
 	"hackathon-backend/controller"
 	"hackathon-backend/dao"
@@ -28,11 +29,20 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	engine := gin.New()
 	engine.Use(gin.Logger(), gin.Recovery())
 	engine.MaxMultipartMemory = 8 << 20
+	// Cloud Runは、HTTP/1.1のリクエスト本文を32MiBまでしか通さない。50MBまでの動画を受け取るには、
+	// HTTP/2(h2c)で受け付ける必要がある(デプロイ時に --use-http2 を付ける。HTTP/1.1のリクエストも引き続き受け付ける)。
+	engine.UseH2C = true
 
 	// ---- グローバルミドルウェア ----
 	engine.Use(middleware.SecurityHeadersMiddleware())
 	engine.Use(middleware.CORSMiddleware(cfg.AllowOrigins))
 	engine.Use(middleware.OverloadMiddleware(cfg.MaxConcurrentRequests))
+
+	// 監査ログと異常検知(記録は非同期。DBが遅くてもリクエストは待たされない)
+	auditLogger := audit.NewLogger(dao.NewAuditDAO(db))
+	auditLogger.Start(time.Duration(cfg.AuditRetentionDays) * 24 * time.Hour)
+	detector := audit.NewDetector()
+	engine.Use(middleware.AuditMiddleware(auditLogger, detector))
 	engine.Use(middleware.BodyLimitMiddleware(8<<20, map[string]int64{
 		// 商品動画(50MB以下)を受け取るルートだけ上限を引き上げる(マルチパートの区切り分の余裕を足す)
 		"/api/ai/shorten-video": usecase.MaxVideoRequestBytes,
@@ -46,6 +56,16 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	likeDAO := dao.NewLikeDAO(db)
 	priceDAO := dao.NewPriceDAO(db)
 	videoDAO := dao.NewVideoDAO(db)
+	rankingDAO := dao.NewRankingDAO(db)
+	aiUsageDAO := dao.NewAIUsageDAO(db)
+
+	// ユーザーごとの1日のAI利用上限(トークン)。AIの呼び出しは、このメーターで数えられ、上限に達すると止まる。
+	aiMeter := usecase.NewAIUsageMeter(aiUsageDAO, cfg.AIDailyTokenLimit)
+	if geminiClient != nil {
+		geminiClient.SetMeter(aiMeter)
+	}
+	log.Printf("[ai-quota] daily limit per user: %d tokens (max per listing: %d x %d)",
+		aiMeter.Limit(), usecase.MaxAITokensPerListing(), usecase.AIListingMultiplier)
 
 	// ---- Usecase層 ----
 	aiUsecase := usecase.NewAIUsecase(geminiClient, usecase.WithModerationFailOpen(cfg.ModerationFailOpen))
@@ -74,8 +94,12 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	// 商品動画の短縮に使うffmpegが無い環境でも、サーバーは起動する(動画機能だけ 503 VIDEO_UNAVAILABLE になる)
 	videoProcessor, err := video.NewProcessor(cfg.FFmpegPath, cfg.FFprobePath, cfg.MaxConcurrentVideoJobs)
 	if err != nil {
-		log.Printf("[video] video shortening is disabled: %v", err)
+		// 動画の短縮が「利用できません」になる最もよくある原因は、デプロイしたイメージにffmpegが入っていないこと
+		log.Printf("[video] video shortening is DISABLED (ffmpeg/ffprobe not found; check the Dockerfile and FFMPEG_PATH): %v", err)
 		videoProcessor = nil
+	} else {
+		ff, fp := videoProcessor.Path()
+		log.Printf("[video] video shortening is enabled (ffmpeg=%s ffprobe=%s)", ff, fp)
 	}
 	videoUsecase := usecase.NewVideoUsecase(videoProcessor, videoDAO, aiUsecase)
 
@@ -88,6 +112,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	activityController := controller.NewActivityController(activityUsecase)
 	aiController := controller.NewAIController(aiUsecase, productUsecase)
 	priceController := controller.NewPriceController(priceUsecase)
+	rankingController := controller.NewRankingController(usecase.NewRankingUsecase(rankingDAO, productDAO))
 	videoController := controller.NewVideoController(videoUsecase)
 
 	firebaseOnly := middleware.FirebaseAuthMiddleware(authClient)
@@ -107,6 +132,8 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 		// 商品の短縮動画。商品詳細ページだけが読み込む(一覧には含めない)
 		api.GET("/products/:id/video", videoController.GetProductVideo)
 		api.GET("/products", productController.ListProducts)
+		// 人気ランキング(未ログインでも閲覧できる)。IPごとに粗い回数制限をかける
+		api.GET("/rankings", middleware.RateLimitPerIP(120, time.Minute), rankingController.GetRankings)
 		api.GET("/products/:id", productController.GetProduct)
 		api.GET("/products/:id/image", productController.GetProductImage)
 
@@ -124,10 +151,12 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 		// ---- 登録済みユーザー必須ルート ----
 		authed := api.Group("")
 		authed.Use(authMW)
+		// 認証後の共通: AI利用量を数えるための利用者ID、ユーザーごとの回数制限(読み取りも含めて1分240回、変更系は別に1分60回)
+		authed.Use(middleware.AIContext(), middleware.RateLimitPerUser(240, time.Minute), middleware.RateLimitWritesPerUser(60, time.Minute))
 		{
 			authed.PUT("/users/me", userController.UpdateMe)
 			authed.DELETE("/users/me", accountController.DeleteMe)
-			authed.PUT("/users/me/avatar", userController.UploadAvatar)
+			authed.PUT("/users/me/avatar", middleware.UploadGuard(detector), userController.UploadAvatar)
 			authed.DELETE("/users/me/avatar", userController.DeleteAvatar)
 			authed.POST("/users/heartbeat", userController.Heartbeat)
 
@@ -135,7 +164,9 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 			authed.GET("/me/sales", activityController.ListMySales)
 			authed.POST("/me/sales/seen", activityController.MarkSalesSeen)
 
-			authed.POST("/products", productController.CreateProduct)
+			authed.POST("/products", middleware.UploadGuard(detector), productController.CreateProduct)
+			// 商品ページを開いたことの記録(アクセス数ランキング用)。出品者本人などは数えられない
+			authed.POST("/products/:id/view", rankingController.RecordView)
 			authed.PUT("/products/:id", productController.UpdateProduct)
 			authed.DELETE("/products/:id", productController.DeleteProduct)
 			authed.POST("/products/:id/like", productController.LikeProduct)
@@ -152,16 +183,16 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 			authed.GET("/messages/conversations/:userId", messageController.GetConversation)
 
 			// AI・外部APIを使うルートは、ユーザーごとに回数を制限する(費用・外部の利用枠の保護)
-			authed.POST("/ai/generate-description", middleware.RateLimitPerUser(30, time.Minute), aiController.GenerateDescription)
-			authed.POST("/ai/ask", middleware.RateLimitPerUser(30, time.Minute), aiController.AskQuestion)
-			authed.POST("/ai/analyze-image", middleware.RateLimitPerUser(30, time.Minute), aiController.AnalyzeImage)
-			authed.POST("/ai/check-title", middleware.RateLimitPerUser(60, time.Minute), aiController.CheckTitle)
+			authed.POST("/ai/generate-description", middleware.RateLimitPerUser(30, time.Minute), middleware.AIQuota(aiMeter), aiController.GenerateDescription)
+			authed.POST("/ai/ask", middleware.RateLimitPerUser(30, time.Minute), middleware.AIQuota(aiMeter), aiController.AskQuestion)
+			authed.POST("/ai/analyze-image", middleware.RateLimitPerUser(30, time.Minute), middleware.UploadGuard(detector), middleware.AIQuota(aiMeter), aiController.AnalyzeImage)
+			authed.POST("/ai/check-title", middleware.RateLimitPerUser(60, time.Minute), middleware.AIQuota(aiMeter), aiController.CheckTitle)
 
 			// 動画の短縮: 1回に時間とAI費用がかかるため、回数を厳しく制限する(フォーム単位の3回上限は別途サーバー側で数える)
-			authed.POST("/ai/shorten-video", middleware.RateLimitPerUser(6, 10*time.Minute), videoController.ShortenVideo)
+			authed.POST("/ai/shorten-video", middleware.RateLimitPerUser(6, 10*time.Minute), middleware.UploadGuard(detector), middleware.AIQuota(aiMeter), videoController.ShortenVideo)
 			authed.GET("/videos/drafts/:id", videoController.GetDraftClip)
 
-			authed.POST("/price/analyze", middleware.RateLimitPerUser(5, 10*time.Minute), priceController.AnalyzeListing)
+			authed.POST("/price/analyze", middleware.RateLimitPerUser(5, 10*time.Minute), middleware.UploadGuard(detector), middleware.AIQuota(aiMeter), priceController.AnalyzeListing)
 			authed.GET("/products/:id/price-distribution", middleware.RateLimitPerUser(20, 10*time.Minute), priceController.GetProductDistribution)
 		}
 	}

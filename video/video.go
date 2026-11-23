@@ -89,11 +89,11 @@ type Processor struct {
 // NewProcessor は実行ファイルのパス(PATHからの検索を含む)を解決する。見つからなければ ErrToolMissing を含むエラー。
 // maxConcurrent は同時に処理できる動画の数。
 func NewProcessor(ffmpegPath, ffprobePath string, maxConcurrent int) (*Processor, error) {
-	ff, err := exec.LookPath(ffmpegPath)
+	ff, err := lookTool(ffmpegPath)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrToolMissing, err)
 	}
-	fp, err := exec.LookPath(ffprobePath)
+	fp, err := lookTool(ffprobePath)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrToolMissing, err)
 	}
@@ -102,6 +102,27 @@ func NewProcessor(ffmpegPath, ffprobePath string, maxConcurrent int) (*Processor
 	}
 	return &Processor{ffmpeg: ff, ffprobe: fp, timeout: 90 * time.Second, slots: make(chan struct{}, maxConcurrent)}, nil
 }
+
+// lookTool は実行ファイルを探す。指定(PATH上の名前または絶対パス)で見つからなければ、
+// コンテナで実行ファイルを置く典型的な場所も探す(PATH環境変数が想定と違う環境でも見つけられるように)。
+func lookTool(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if err == nil {
+		return path, nil
+	}
+	if strings.ContainsRune(name, '/') {
+		return "", err // 絶対パスの指定は、その場所だけを見る
+	}
+	for _, dir := range []string{"/usr/local/bin", "/usr/bin", "/bin"} {
+		if p, e := exec.LookPath(dir + "/" + name); e == nil {
+			return p, nil
+		}
+	}
+	return "", err
+}
+
+// Path は解決された ffmpeg / ffprobe のパス(起動時のログ用)。
+func (p *Processor) Path() (ffmpeg, ffprobe string) { return p.ffmpeg, p.ffprobe }
 
 // Source は検証済みの、アップロードされた元動画。作業用の一時ディレクトリを持つため、必ず Close すること。
 type Source struct {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"hackathon-backend/ai"
 	"hackathon-backend/middleware"
 	"hackathon-backend/model"
 	"hackathon-backend/usecase"
@@ -104,6 +105,11 @@ func writeUsecaseError(c *gin.Context, err error) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
 			"error": "現在、出品内容の審査ができません。時間をおいて再度お試しください。",
 			"code":  "MODERATION_UNAVAILABLE",
+		})
+	case errors.Is(err, ai.ErrQuotaExceeded):
+		c.JSON(http.StatusTooManyRequests, gin.H{
+			"error": "本日のAI機能の利用上限に達しました。明日(0時を過ぎてから)またお試しください。",
+			"code":  "AI_QUOTA_EXCEEDED",
 		})
 	case errors.Is(err, usecase.ErrAIUnavailable):
 		// 機能ごとの503には必ずcodeを付ける(フロントは「code無しの503」だけをサイト全体の障害として全画面表示する)

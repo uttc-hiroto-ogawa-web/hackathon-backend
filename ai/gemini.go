@@ -32,6 +32,7 @@ type GeminiClient struct {
 	thinkingLevel string // Gemini 3系の思考量(low/medium/high)。空なら指定しない
 	httpClient    *http.Client
 	endpointURL   string // テスト用。空なら通常のVertex AIエンドポイントを使う
+	meter         Meter  // nilなら、AIの利用量を数えず制限もしない
 }
 
 // NewGeminiClientForTest は、指定のエンドポイントへ送るクライアントを返す(単体テスト用。ADCは使わない)。
@@ -142,6 +143,10 @@ type generateContentResponse struct {
 	PromptFeedback struct {
 		BlockReason string `json:"blockReason"`
 	} `json:"promptFeedback"`
+	// UsageMetadata は実際に使われたトークン数(入力・出力・思考の合計)。日次の利用上限の計測に使う。
+	UsageMetadata struct {
+		TotalTokenCount int `json:"totalTokenCount"`
+	} `json:"usageMetadata"`
 }
 
 // maxOutputTokens は思考トークンも含めた上限。小さいと思考で使い切って本文が空になるため大きめにする。
@@ -247,6 +252,14 @@ func (c *GeminiClient) send(ctx context.Context, reqBody generateContentRequest)
 }
 
 func (c *GeminiClient) post(ctx context.Context, payload []byte) (string, error) {
+	// ユーザーごとの1日の上限(トークン)。到達していたら、外部APIを呼ばずに止める(審査など必須の呼び出しは除く)
+	userID, metered := UserID(ctx)
+	metered = metered && c.meter != nil
+	if metered && !isEssential(ctx) {
+		if err := c.meter.Check(ctx, userID); err != nil {
+			return "", err
+		}
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(), bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("gemini: failed to build request: %w", err)
@@ -273,6 +286,13 @@ func (c *GeminiClient) post(ctx context.Context, payload []byte) (string, error)
 	var parsed generateContentResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return "", fmt.Errorf("gemini: failed to parse response: %w", err)
+	}
+	if metered {
+		used := parsed.UsageMetadata.TotalTokenCount
+		if used <= 0 {
+			used = estimateTokens(len(payload))
+		}
+		c.meter.Record(ctx, userID, used)
 	}
 	if len(parsed.Candidates) == 0 {
 		return "", fmt.Errorf("gemini: no candidates (blockReason=%q)", parsed.PromptFeedback.BlockReason)

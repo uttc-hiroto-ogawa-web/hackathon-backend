@@ -99,6 +99,7 @@ func videoInputError(err error) error {
 
 func (u *videoUsecase) ShortenVideo(ctx context.Context, userID uint, in ShortenVideoInput) (*ShortenVideoResult, error) {
 	if u.processor == nil {
+		log.Printf("[video] request rejected: ffmpeg/ffprobe is not installed in this server image")
 		return nil, ErrVideoUnavailable
 	}
 	title := strings.TrimSpace(in.Title)
