@@ -86,7 +86,7 @@ func videoInputError(err error) error {
 	case errors.Is(err, video.ErrUnsupportedFormat):
 		return invalid("video", "MP4・MOV・WebM形式の動画を選択してください。")
 	case errors.Is(err, video.ErrResolutionTooHigh):
-		return invalid("video", "動画の解像度が大きすぎます。4K以下の動画を選択してください。")
+		return invalid("video", "動画の解像度が大きすぎます。フルHD(1920×1080)以下の動画を選択してください。")
 	case errors.Is(err, video.ErrUnreadable):
 		return invalid("video", "動画を読み取れませんでした。別の動画を選択してください。")
 	case errors.Is(err, video.ErrBusy):
