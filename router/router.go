@@ -27,7 +27,7 @@ import (
 func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client, geminiClient *ai.GeminiClient) *gin.Engine {
 	gin.SetMode(cfg.GinMode)
 	engine := gin.New()
-	engine.Use(gin.Logger(), gin.Recovery())
+	engine.Use(gin.Logger())
 	engine.MaxMultipartMemory = 8 << 20
 	// Cloud Runは、HTTP/1.1のリクエスト本文を32MiBまでしか通さない。50MBまでの動画を受け取るには、
 	// HTTP/2(h2c)で受け付ける必要がある(デプロイ時に --use-http2 を付ける。HTTP/1.1のリクエストも引き続き受け付ける)。
@@ -36,6 +36,9 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	// ---- グローバルミドルウェア ----
 	engine.Use(middleware.SecurityHeadersMiddleware())
 	engine.Use(middleware.CORSMiddleware(cfg.AllowOrigins))
+	// Recoveryは、CORSの後ろに置く。内部エラー(panic)の500にもCORSヘッダーが付き、ブラウザが「CORSエラー」ではなく
+	// 本来のエラーとして受け取れる(原因の切り分けがしやすい)。
+	engine.Use(gin.Recovery())
 	engine.Use(middleware.OverloadMiddleware(cfg.MaxConcurrentRequests))
 
 	// 監査ログと異常検知(記録は非同期。DBが遅くてもリクエストは待たされない)
