@@ -10,6 +10,13 @@ import (
 
 type ActivityController struct {
 	activityUsecase usecase.ActivityUsecase
+	notices         usecase.NoticeUsecase
+}
+
+// WithNotices は、未読のお知らせの数をヘッダーのマークに含めるために設定する。
+func (ctl *ActivityController) WithNotices(notices usecase.NoticeUsecase) *ActivityController {
+	ctl.notices = notices
+	return ctl
 }
 
 func NewActivityController(activityUsecase usecase.ActivityUsecase) *ActivityController {
@@ -26,6 +33,11 @@ func (ctl *ActivityController) GetNotifications(c *gin.Context) {
 	if err != nil {
 		writeUsecaseError(c, err)
 		return
+	}
+	if ctl.notices != nil {
+		if unread, err := ctl.notices.CountUnread(userID); err == nil {
+			n.UnreadNotices = unread
+		}
 	}
 	c.JSON(http.StatusOK, n)
 }

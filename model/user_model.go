@@ -29,7 +29,21 @@ type User struct {
 	// 退会してもトークの履歴・購入履歴・いいね数などは変えず、相手側から取引を確認できるようにするため。
 	// 退会中はこのアカウントではログインできない(復旧すると nil に戻る)。
 	DeletedAt *time.Time `json:"-"`
+	// Status は利用状況(active: 利用中 / suspended: 運営により停止中)。停止中はログインもAPIの利用もできない。
+	// 退会は DeletedAt で表す(利用者自身の退会と、運営による退会の両方)。
+	Status string `gorm:"size:20;not null;default:active" json:"-"`
+	// DeletedByAdmin は、運営が退会処理したこと。この場合、利用者自身では復旧(restore)できない。
+	DeletedByAdmin bool `gorm:"not null;default:false" json:"-"`
 }
+
+// 利用状況(User.Status)の値。
+const (
+	UserStatusActive    = "active"
+	UserStatusSuspended = "suspended"
+)
+
+// IsSuspended は運営によりアカウントが停止されているか。
+func (u User) IsSuspended() bool { return u.Status == UserStatusSuspended }
 
 // IsDeleted は退会済みかどうか。
 func (u User) IsDeleted() bool { return u.DeletedAt != nil }

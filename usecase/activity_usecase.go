@@ -9,6 +9,7 @@ import (
 type Notifications struct {
 	UnreadMessages int64 `json:"unread_messages"` // 未読のメッセージ数(ヘッダーの「メッセージ」欄)
 	NewSales       int64 `json:"new_sales"`       // マイページ未確認の、売れた商品の数(ヘッダーの「マイページ」欄)
+	UnreadNotices  int64 `json:"unread_notices"`  // 未読の、運営からのお知らせの数(ヘッダーの「メッセージ」欄に、未読メッセージと合わせて表示)
 }
 
 // ActivityUsecase は出品者向けの動き(売れた商品・新着メッセージ)の集計を扱う。

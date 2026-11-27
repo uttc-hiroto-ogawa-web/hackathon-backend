@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"hackathon-backend/audit"
@@ -30,6 +31,8 @@ var (
 )
 
 const (
+	// CtxKeyAuditDetail は、ハンドラが監査ログの詳細に追記したい文字列(変更の内容・理由など)を入れるキー。
+	CtxKeyAuditDetail   = "audit_detail"
 	ctxKeyQuotaExceeded = "audit_quota_exceeded"
 	ctxKeyBlocked       = "audit_blocked"
 )
@@ -60,22 +63,47 @@ func AuditMiddleware(logger *audit.Logger, det *audit.Detector) gin.HandlerFunc 
 		}
 
 		isWrite := method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions
+		// 管理画面は、閲覧(GET)も含めてすべて記録する(個人情報を見たことの記録)
+		isAdmin := strings.HasPrefix(route, "/api/admin/")
 		failure := status == http.StatusUnauthorized || status == http.StatusForbidden ||
 			status == http.StatusTooManyRequests || status >= 500
-		if (isWrite || failure) && !auditSkipped[action] {
+		if (isWrite || failure || isAdmin) && !auditSkipped[action] {
 			detail := ""
 			if blocked, _ := c.Get(ctxKeyBlocked); blocked == true {
 				detail = "temporarily_blocked"
 			}
+			// 対象のID(ルートの :id など)を残す。リクエスト本文は記録しない
+			if len(c.Params) > 0 {
+				params := make([]string, 0, len(c.Params))
+				for _, p := range c.Params {
+					params = append(params, p.Key+"="+p.Value)
+				}
+				if detail != "" {
+					detail += " "
+				}
+				detail += strings.Join(params, " ")
+			}
+			// 管理操作が自分の理由・変更内容を詳しく残したいときは、c.Set(CtxKeyAuditDetail, "...") で追記する
+			if extra, ok := c.Get(CtxKeyAuditDetail); ok {
+				if text, ok := extra.(string); ok && text != "" {
+					detail += " | " + text
+				}
+			}
+			category, summary := audit.Classify(action)
+			logType := audit.TypeHTTP
+			if isAdmin {
+				logType = audit.TypeAdmin
+			}
 			logger.Record(model.AuditLog{
-				UserID: uid, Type: audit.TypeHTTP, Action: action, Status: status,
+				UserID: uid, Type: logType, Action: action, Category: category, Summary: summary, Status: status,
 				IP: ip, UserAgent: c.GetHeader("User-Agent"), Detail: detail,
 			})
 		}
 
 		anomaly := func(rule audit.Rule, who string) {
 			logger.Record(model.AuditLog{
-				UserID: uid, Type: audit.TypeAnomaly, Action: rule.Name, Status: status, IP: ip,
+				UserID: uid, Type: audit.TypeAnomaly, Action: rule.Name, Category: model.CategorySecurity,
+				Summary: "異常を検知: " + rule.Name, Status: status, IP: ip,
 				UserAgent: c.GetHeader("User-Agent"),
 				Detail:    fmt.Sprintf("%s: %d回以上/%s (%s)", who, rule.Threshold, rule.Window, action),
 			})
@@ -93,8 +121,8 @@ func AuditMiddleware(logger *audit.Logger, det *audit.Detector) gin.HandlerFunc 
 			}
 			if exceeded, _ := c.Get(ctxKeyQuotaExceeded); exceeded == true && det.Observe(audit.RuleQuotaExceeded, userKey) {
 				logger.Record(model.AuditLog{
-					UserID: uid, Type: audit.TypeQuota, Action: audit.RuleQuotaExceeded.Name, Status: status, IP: ip,
-					Detail: action,
+					UserID: uid, Type: audit.TypeQuota, Action: audit.RuleQuotaExceeded.Name, Category: model.CategorySecurity,
+					Summary: "AIの1日の利用上限に到達", Status: status, IP: ip, Detail: action,
 				})
 			}
 		}

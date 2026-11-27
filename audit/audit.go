@@ -24,6 +24,7 @@ const (
 	TypeHTTP    = "http"
 	TypeAnomaly = "anomaly"
 	TypeQuota   = "quota"
+	TypeAdmin   = "admin" // 管理画面の操作(閲覧を含む)
 )
 
 // Sink は監査ログの保存先(DAOが実装する)。
@@ -45,7 +46,12 @@ type Logger struct {
 	sink    Sink
 	ch      chan model.AuditLog
 	dropped atomic.Int64
+	// onAnomaly は、異常検知のログを記録するたびに呼ばれる(管理者へのメール通知用)。起動時に一度だけ設定する。
+	onAnomaly func(model.AuditLog)
 }
+
+// SetOnAnomaly は、異常検知のログを記録するたびに呼ばれる関数を設定する。
+func (l *Logger) SetOnAnomaly(f func(model.AuditLog)) { l.onAnomaly = f }
 
 func NewLogger(sink Sink) *Logger {
 	return &Logger{sink: sink, ch: make(chan model.AuditLog, bufferSize)}
@@ -68,6 +74,9 @@ func (l *Logger) Record(e model.AuditLog) {
 		"status": e.Status, "user_id": e.UserID, "ip": e.IP, "detail": e.Detail,
 	}); err == nil {
 		fmt.Fprintln(os.Stdout, string(b))
+	}
+	if e.Type == TypeAnomaly && l.onAnomaly != nil {
+		l.onAnomaly(e)
 	}
 	select {
 	case l.ch <- e:

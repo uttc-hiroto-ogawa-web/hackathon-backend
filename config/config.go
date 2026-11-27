@@ -65,6 +65,22 @@ type Config struct {
 	// AuditRetentionDays は監査ログを残す日数(0以下なら削除しない)。
 	AuditRetentionDays int
 
+	// ---- 管理画面・メール ----
+	// SMTPHost が空ならメールは送れない(お知らせ・異常検知のメール通知だけが無効になり、他は動く)。
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUsername string
+	SMTPPassword string
+	// MailFrom は送信元(no-reply)のアドレス。MailFromName は表示名。
+	MailFrom     string
+	MailFromName string
+	// FrontendURL はメール本文に載せるサイトのURL。
+	FrontendURL string
+	// AdminBootstrapEmails は、管理運用者が1人もいないときだけ、起動時に管理運用者にするユーザーのメールアドレス。
+	AdminBootstrapEmails []string
+	// MaintenanceDefaultOn は、メンテナンスモードの初期状態(管理画面で一度も切り替えていないとき)。既定はON。
+	MaintenanceDefaultOn bool
+
 	// MaxConcurrentRequests は同時に処理するリクエスト数の上限(超えると503 SERVICE_OVERLOADED)。0で無効。
 	MaxConcurrentRequests int
 
@@ -129,6 +145,16 @@ func Load() *Config {
 		AIDailyTokenLimit:  int64(atoiOr(getEnv("AI_DAILY_TOKEN_LIMIT", "0"), 0)),
 		AuditRetentionDays: atoiOr(getEnv("AUDIT_RETENTION_DAYS", "90"), 90),
 
+		SMTPHost:             strings.TrimSpace(getEnv("SMTP_HOST", "")),
+		SMTPPort:             atoiOr(getEnv("SMTP_PORT", "587"), 587),
+		SMTPUsername:         getEnv("SMTP_USERNAME", ""),
+		SMTPPassword:         getEnv("SMTP_PASSWORD", ""),
+		MailFrom:             strings.TrimSpace(getEnv("MAIL_FROM", "")),
+		MailFromName:         getEnv("MAIL_FROM_NAME", "フリマアプリ運営"),
+		FrontendURL:          strings.TrimSpace(getEnv("FRONTEND_URL", "")),
+		AdminBootstrapEmails: splitList(getEnv("ADMIN_BOOTSTRAP_EMAILS", "")),
+		MaintenanceDefaultOn: !strings.EqualFold(strings.TrimSpace(getEnv("MAINTENANCE_DEFAULT_ON", "true")), "false"),
+
 		MaxConcurrentRequests: atoiOr(getEnv("MAX_CONCURRENT_REQUESTS", "200"), 200),
 
 		SessionInactivityTimeout: time.Duration(timeoutMinutes) * time.Minute,
@@ -188,4 +214,15 @@ func atoiOr(s string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+// splitList はカンマ区切りの文字列を、空白・空要素を除いたリストにする。
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

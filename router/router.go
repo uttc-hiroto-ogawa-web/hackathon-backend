@@ -10,6 +10,7 @@ import (
 	"hackathon-backend/config"
 	"hackathon-backend/controller"
 	"hackathon-backend/dao"
+	"hackathon-backend/mailer"
 	"hackathon-backend/middleware"
 	"hackathon-backend/pricing"
 	"hackathon-backend/usecase"
@@ -41,6 +42,14 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	engine.Use(gin.Recovery())
 	engine.Use(middleware.OverloadMiddleware(cfg.MaxConcurrentRequests))
 
+	// メンテナンスモード(管理画面のAPIなど一部を除き、一般の利用者のAPIを止める。既定はON)
+	settingsDAO := dao.NewSettingsDAO(db)
+	maintenance := usecase.NewMaintenanceService(settingsDAO, cfg.MaintenanceDefaultOn)
+	engine.Use(middleware.MaintenanceMiddleware(func() (bool, string) {
+		st := maintenance.State()
+		return st.Enabled, st.Message
+	}))
+
 	// 監査ログと異常検知(記録は非同期。DBが遅くてもリクエストは待たされない)
 	auditLogger := audit.NewLogger(dao.NewAuditDAO(db))
 	auditLogger.Start(time.Duration(cfg.AuditRetentionDays) * 24 * time.Hour)
@@ -61,6 +70,11 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	videoDAO := dao.NewVideoDAO(db)
 	rankingDAO := dao.NewRankingDAO(db)
 	aiUsageDAO := dao.NewAIUsageDAO(db)
+	adminDAO := dao.NewAdminDAO(db)
+	adminUserDAO := dao.NewAdminUserDAO(db)
+	adminActivityDAO := dao.NewAdminActivityDAO(db)
+	noticeDAO := dao.NewNoticeDAO(db)
+	outboxDAO := dao.NewOutboxDAO(db)
 
 	// ユーザーごとの1日のAI利用上限(トークン)。AIの呼び出しは、このメーターで数えられ、上限に達すると止まる。
 	aiMeter := usecase.NewAIUsageMeter(aiUsageDAO, cfg.AIDailyTokenLimit)
@@ -106,13 +120,34 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	}
 	videoUsecase := usecase.NewVideoUsecase(videoProcessor, videoDAO, aiUsecase)
 
+	// 管理画面・お知らせ・メール(送信はDBの送信キュー経由で、バックグラウンドで行う)
+	mailCfg := mailer.Config{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword, From: cfg.MailFrom, FromName: cfg.MailFromName}
+	mailEnabled := mailCfg.Enabled()
+	if mailEnabled {
+		mailer.NewWorker(outboxDAO, mailer.New(mailCfg)).Start()
+		log.Printf("[mail] enabled (host=%s from=%s)", cfg.SMTPHost, cfg.MailFrom)
+	} else {
+		log.Printf("[mail] DISABLED (set SMTP_HOST and MAIL_FROM to send notices / anomaly alerts by email)")
+	}
+	adminUsecase := usecase.NewAdminUsecase(adminDAO, adminUserDAO, adminActivityDAO, outboxDAO,
+		usecase.NewFirebaseIdentity(authClient), mailEnabled)
+	noticeUsecase := usecase.NewNoticeUsecase(noticeDAO, userDAO, adminUserDAO, outboxDAO, mailEnabled, cfg.FrontendURL)
+	if mailEnabled {
+		notifier := usecase.NewAnomalyNotifier(adminDAO, outboxDAO, cfg.FrontendURL)
+		auditLogger.SetOnAnomaly(notifier.Observe)
+		notifier.Start()
+	}
+
 	// ---- Controller層 ----
-	userController := controller.NewUserController(userUsecase, cfg.SessionInactivityTimeout)
+	userController := controller.NewUserController(userUsecase, cfg.SessionInactivityTimeout).WithRoleLookup(adminUsecase.RoleOf)
 	productController := controller.NewProductController(productUsecase)
 	purchaseController := controller.NewPurchaseController(purchaseUsecase)
 	messageController := controller.NewMessageController(messageUsecase)
 	accountController := controller.NewAccountController(accountUsecase)
-	activityController := controller.NewActivityController(activityUsecase)
+	activityController := controller.NewActivityController(activityUsecase).WithNotices(noticeUsecase)
+	noticeController := controller.NewNoticeController(noticeUsecase)
+	adminController := controller.NewAdminController(adminUsecase, noticeUsecase, maintenance)
 	aiController := controller.NewAIController(aiUsecase, productUsecase)
 	priceController := controller.NewPriceController(priceUsecase)
 	rankingController := controller.NewRankingController(usecase.NewRankingUsecase(rankingDAO, productDAO))
@@ -129,6 +164,8 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	api := engine.Group("/api")
 	{
 		// ---- 公開ルート ----
+		// メンテナンス中かどうか(フロントエンドの画面切り替え用。未ログインでも確認できる)
+		api.GET("/maintenance", middleware.RateLimitPerIP(240, time.Minute), adminController.PublicMaintenance)
 		api.GET("/profiles/:id", userController.GetPublicProfile)
 		api.GET("/profiles/:id/avatar", userController.GetAvatar)
 		api.GET("/profiles/:id/products", productController.ListSellerProducts)
@@ -164,6 +201,9 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 			authed.POST("/users/heartbeat", userController.Heartbeat)
 
 			authed.GET("/me/notifications", activityController.GetNotifications)
+			authed.GET("/me/notices", noticeController.ListMine)
+			authed.POST("/me/notices/read", noticeController.MarkAllRead)
+			authed.POST("/me/notices/:id/read", noticeController.MarkRead)
 			authed.GET("/me/sales", activityController.ListMySales)
 			authed.POST("/me/sales/seen", activityController.MarkSalesSeen)
 
@@ -197,6 +237,32 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 
 			authed.POST("/price/analyze", middleware.RateLimitPerUser(5, 10*time.Minute), middleware.UploadGuard(detector), middleware.AIQuota(aiMeter), priceController.AnalyzeListing)
 			authed.GET("/products/:id/price-distribution", middleware.RateLimitPerUser(20, 10*time.Minute), priceController.GetProductDistribution)
+		}
+	}
+
+	// ---- 管理画面のAPI ----
+	// 権限(管理運用者・管理閲覧者)は、リクエストのたびにDBで確認する。変更を伴うものは管理運用者だけ。
+	// 管理画面の操作は、閲覧も含めてすべて操作ログに残る。メンテナンス中でも使える。
+	admin := api.Group("/admin")
+	admin.Use(authMW, middleware.AdminRequired(adminUsecase.RoleOf), middleware.RateLimitPerUser(300, time.Minute))
+	{
+		admin.GET("/me", adminController.Me)
+		admin.GET("/users", adminController.ListUsers)
+		admin.GET("/users/:id", adminController.GetUser)
+		admin.GET("/users/:id/activities", adminController.ListUserActivities)
+		admin.GET("/logs", adminController.ListLogs)
+		admin.GET("/admins", adminController.ListAdmins)
+		admin.GET("/maintenance", adminController.GetMaintenance)
+		admin.GET("/notices", adminController.ListNotices)
+
+		op := admin.Group("")
+		op.Use(middleware.OperatorRequired())
+		{
+			op.PATCH("/users/:id", adminController.UpdateUser)
+			op.POST("/users/:id/messages/:mid/reveal", adminController.RevealMessage)
+			op.PUT("/admins", adminController.ChangeRoles)
+			op.PUT("/maintenance", adminController.SetMaintenance)
+			op.POST("/notices", adminController.SendNotice)
 		}
 	}
 

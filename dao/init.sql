@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS users (
     last_active_at  DATETIME(6),
     sales_seen_at   DATETIME(6),
     deleted_at      DATETIME(6),
+    status          VARCHAR(20) NOT NULL DEFAULT 'active',
+    deleted_by_admin TINYINT(1) NOT NULL DEFAULT 0,
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_users_firebase_uid (firebase_uid),
@@ -305,6 +307,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     user_id         BIGINT UNSIGNED NULL,
     type            VARCHAR(20) NOT NULL,
     action          VARCHAR(100) NOT NULL,
+    category        VARCHAR(20) NOT NULL DEFAULT 'other',
+    summary         VARCHAR(100) NOT NULL DEFAULT '',
     status          INT NOT NULL,
     ip              VARCHAR(45) NOT NULL DEFAULT '',
     user_agent      VARCHAR(200) NOT NULL DEFAULT '',
@@ -313,5 +317,92 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     PRIMARY KEY (id),
     INDEX idx_audit_logs_created_at (created_at),
     INDEX idx_audit_logs_user_created (user_id, created_at),
-    INDEX idx_audit_logs_type_created (type, created_at)
+    INDEX idx_audit_logs_type_created (type, created_at),
+    INDEX idx_audit_logs_category_created (category, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- ===== 管理画面・お知らせ・メンテナンスモード =====
+
+-- 管理者権限。行が無いユーザーは一般ユーザー。operator = 管理運用者(全権限) / viewer = 管理閲覧者(閲覧のみ)
+CREATE TABLE IF NOT EXISTS admin_roles (
+    user_id         BIGINT UNSIGNED NOT NULL,
+    role            VARCHAR(20) NOT NULL,
+    granted_by      BIGINT UNSIGNED NULL,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (user_id),
+    CONSTRAINT fk_admin_roles_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- 運営からのお知らせ。target_type: all(全ユーザー)/ user(特定のユーザー)
+CREATE TABLE IF NOT EXISTS notices (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    title           VARCHAR(200) NOT NULL,
+    body            TEXT NOT NULL,
+    target_type     VARCHAR(10) NOT NULL,
+    target_user_id  BIGINT UNSIGNED NULL,
+    created_by      BIGINT UNSIGNED NOT NULL,
+    send_email      TINYINT(1) NOT NULL DEFAULT 0,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    INDEX idx_notices_target_user (target_user_id),
+    INDEX idx_notices_created_at (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+CREATE TABLE IF NOT EXISTS notice_reads (
+    notice_id       BIGINT UNSIGNED NOT NULL,
+    user_id         BIGINT UNSIGNED NOT NULL,
+    read_at         DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (notice_id, user_id),
+    INDEX idx_notice_reads_user (user_id),
+
+    CONSTRAINT fk_notice_reads_notice
+        FOREIGN KEY (notice_id)
+        REFERENCES notices(id)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_notice_reads_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- 送信待ちのメール(お知らせ・パスワード再設定・異常検知の通知)。送信が済んだら本文は消す
+CREATE TABLE IF NOT EXISTS email_outbox (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    to_email        VARCHAR(255) NOT NULL,
+    subject         VARCHAR(255) NOT NULL,
+    body            TEXT NOT NULL,
+    kind            VARCHAR(20) NOT NULL,
+    status          VARCHAR(10) NOT NULL DEFAULT 'pending',
+    attempts        INT NOT NULL DEFAULT 0,
+    last_error      VARCHAR(255) NULL,
+    claimed_at      DATETIME(6) NULL,
+    claim_token     VARCHAR(40) NULL,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    sent_at         DATETIME(6) NULL,
+
+    PRIMARY KEY (id),
+    INDEX idx_email_outbox_status (status),
+    INDEX idx_email_outbox_created_at (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- サイト全体の設定(メンテナンスモードなど)。key=maintenance の行が無いときは、環境変数 MAINTENANCE_DEFAULT_ON に従う
+CREATE TABLE IF NOT EXISTS system_settings (
+    `key`           VARCHAR(50) NOT NULL,
+    value           TEXT NOT NULL,
+    updated_by      BIGINT UNSIGNED NULL,
+    updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (`key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

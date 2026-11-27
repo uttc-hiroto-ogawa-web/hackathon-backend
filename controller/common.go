@@ -73,6 +73,26 @@ func writeUsecaseError(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": "user is already registered", "code": "USER_ALREADY_REGISTERED"})
 	case errors.Is(err, usecase.ErrAccountDeleted):
 		c.JSON(http.StatusForbidden, gin.H{"error": "このアカウントは退会済みです。", "code": middleware.CodeAccountDeleted})
+	case errors.Is(err, usecase.ErrAccountSuspended):
+		c.JSON(http.StatusForbidden, gin.H{"error": "このアカウントは運営により停止されています。", "code": middleware.CodeAccountSuspended})
+	case errors.Is(err, usecase.ErrWithdrawnByAdmin):
+		c.JSON(http.StatusForbidden, gin.H{"error": "このアカウントは運営により退会処理されたため、復旧できません。", "code": "ACCOUNT_WITHDRAWN_BY_ADMIN"})
+	case errors.Is(err, usecase.ErrAdminForbidden):
+		c.JSON(http.StatusForbidden, gin.H{"error": "この操作を行う権限がありません。", "code": "ADMIN_ONLY"})
+	case errors.Is(err, usecase.ErrLastOperator):
+		c.JSON(http.StatusConflict, gin.H{"error": "管理運用者が1人もいなくなるため、変更できません。", "code": "LAST_OPERATOR"})
+	case errors.Is(err, usecase.ErrChangeSelf):
+		c.JSON(http.StatusConflict, gin.H{"error": "自分自身のアカウント・権限は、ここから変更できません。", "code": "CHANGE_SELF"})
+	case errors.Is(err, usecase.ErrTargetIsAdmin):
+		c.JSON(http.StatusConflict, gin.H{"error": "管理者のアカウントは、ここから変更できません。先に管理者権限を外してください。", "code": "TARGET_IS_ADMIN"})
+	case errors.Is(err, usecase.ErrNoPasswordProvider):
+		c.JSON(http.StatusConflict, gin.H{"error": "このアカウントはパスワードを使わないログイン(Google・Appleなど)のため、パスワードを再設定できません。", "code": "NO_PASSWORD_PROVIDER"})
+	case errors.Is(err, usecase.ErrMailNotConfigured):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "メールの送信が設定されていないため、実行できません。", "code": "MAIL_NOT_CONFIGURED"})
+	case errors.Is(err, usecase.ErrMessageNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "メッセージが見つかりません。", "code": "MESSAGE_NOT_FOUND"})
+	case errors.Is(err, usecase.ErrNoticeTargetNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "宛先のユーザーが見つかりません。", "code": "NOTICE_TARGET_NOT_FOUND"})
 	case errors.Is(err, usecase.ErrHasActiveListings):
 		c.JSON(http.StatusConflict, gin.H{"error": "出品中の商品があります。先に出品を取り消してから退会してください。", "code": "HAS_ACTIVE_LISTINGS"})
 	case errors.Is(err, usecase.ErrSessionTimeout):

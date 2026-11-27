@@ -13,6 +13,7 @@ import (
 
 	"hackathon-backend/ai"
 	"hackathon-backend/config"
+	"hackathon-backend/dao"
 	"hackathon-backend/model"
 	"hackathon-backend/router"
 
@@ -40,6 +41,16 @@ func main() {
 	}
 	if err := migrateSchema(db); err != nil {
 		log.Fatalf("failed to migrate schema: %v", err)
+	}
+
+	// 管理運用者が1人もいないときだけ、指定のメールアドレスのユーザーを管理運用者にする(初期設定用)
+	if len(cfg.AdminBootstrapEmails) > 0 {
+		n, err := dao.NewAdminDAO(db).BootstrapOperators(cfg.AdminBootstrapEmails)
+		if err != nil {
+			log.Printf("[admin] bootstrap failed: %v", err)
+		} else if n > 0 {
+			log.Printf("[admin] bootstrapped %d operator(s)", n)
+		}
 	}
 
 	authClient := initFirebaseAuth(cfg)
@@ -146,6 +157,11 @@ func migrateSchema(db *gorm.DB) error {
 		{&model.User{}, "SalesSeenAt"},
 		{&model.User{}, "DeletedAt"},
 		{&model.Product{}, "HasVideo"},
+		// 管理画面(Phase 13)
+		{&model.User{}, "Status"},
+		{&model.User{}, "DeletedByAdmin"},
+		{&model.AuditLog{}, "Category"},
+		{&model.AuditLog{}, "Summary"},
 	}
 	for _, col := range columns {
 		if migrator.HasColumn(col.model, col.field) {
@@ -257,21 +273,28 @@ func initGeminiClient(cfg *config.Config) *ai.GeminiClient {
 // ensureProductIndexes は、既存のproductsテーブル(旧バージョンで作成済み)に、検索の並べ替え・絞り込み用のインデックスを補う。
 // 新規のDBでは init.sql の CREATE TABLE が作るので、ここでは「無ければ作る」だけを行う。
 func ensureProductIndexes(db *gorm.DB) error {
-	indexes := []struct{ name, columns string }{
-		{"idx_products_list_price", "is_flagged, status, price"},
-		{"idx_products_list_likes", "is_flagged, status, like_count"},
-		{"idx_products_seller_list", "seller_id, status, created_at"},
+	indexes := []struct {
+		model       interface{}
+		table, name string
+		columns     string
+	}{
+		{&model.Product{}, "products", "idx_products_list_price", "is_flagged, status, price"},
+		{&model.Product{}, "products", "idx_products_list_likes", "is_flagged, status, like_count"},
+		{&model.Product{}, "products", "idx_products_seller_list", "seller_id, status, created_at"},
+		// 管理画面のログ・ユーザー検索
+		{&model.AuditLog{}, "audit_logs", "idx_audit_logs_category_created", "category, created_at"},
+		{&model.User{}, "users", "idx_users_status_created", "status, created_at"},
 	}
 	migrator := db.Migrator()
 	for _, idx := range indexes {
-		if migrator.HasIndex(&model.Product{}, idx.name) {
+		if migrator.HasIndex(idx.model, idx.name) {
 			continue
 		}
-		// 名前・列は上の定数だけ(ユーザー入力ではない)
-		if err := db.Exec("CREATE INDEX " + idx.name + " ON products (" + idx.columns + ")").Error; err != nil {
+		// テーブル名・索引名・列は上の定数だけ(ユーザー入力ではない)
+		if err := db.Exec("CREATE INDEX " + idx.name + " ON " + idx.table + " (" + idx.columns + ")").Error; err != nil {
 			return fmt.Errorf("create index %s: %w", idx.name, err)
 		}
-		log.Printf("[db] created index products.%s", idx.name)
+		log.Printf("[db] created index %s.%s", idx.table, idx.name)
 	}
 	return nil
 }

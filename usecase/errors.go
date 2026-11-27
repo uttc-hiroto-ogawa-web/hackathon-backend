@@ -29,6 +29,19 @@ var (
 	ErrVideoNotFound         = errors.New("video not found")
 	// 退会済みのアカウント(ログイン・登録はできず、復旧(restore)だけが可能)
 	ErrAccountDeleted = errors.New("account has been deleted")
+	// 運営により停止されているアカウント(ログイン・APIの利用ができない)
+	ErrAccountSuspended = errors.New("account is suspended")
+	// 運営が退会処理したアカウントは、利用者自身では復旧できない
+	ErrWithdrawnByAdmin = errors.New("account was withdrawn by an administrator")
+	// 管理画面
+	ErrAdminForbidden       = errors.New("administrator permission is required")
+	ErrLastOperator         = errors.New("at least one operator is required")
+	ErrChangeSelf           = errors.New("administrators cannot change their own account or role here")
+	ErrTargetIsAdmin        = errors.New("administrator accounts cannot be changed here; remove the role first")
+	ErrNoPasswordProvider   = errors.New("this account does not use a password")
+	ErrMailNotConfigured    = errors.New("mail is not configured")
+	ErrMessageNotFound      = errors.New("message not found")
+	ErrNoticeTargetNotFound = errors.New("notice target user not found")
 	// 出品中(未売却)の商品が残っているため退会できない
 	ErrHasActiveListings = errors.New("account has active listings")
 )

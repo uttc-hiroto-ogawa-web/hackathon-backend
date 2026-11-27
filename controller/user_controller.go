@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"hackathon-backend/middleware"
+	"hackathon-backend/model"
 	"hackathon-backend/usecase"
 
 	"github.com/gin-gonic/gin"
@@ -13,6 +14,30 @@ import (
 type UserController struct {
 	userUsecase usecase.UserUsecase
 	timeout     time.Duration
+	roleLookup  func(userID uint) (string, error)
+}
+
+// WithRoleLookup は、ログイン・自分の情報の応答に管理者権限(admin_role)を含めるための設定。
+// この値は管理画面の表示切り替えにだけ使う。サーバー側の権限確認は、各APIが毎回DBで行う。
+func (ctl *UserController) WithRoleLookup(f func(userID uint) (string, error)) *UserController {
+	ctl.roleLookup = f
+	return ctl
+}
+
+// userWithRole は、ユーザー情報に管理者権限(なければ空)を添えて返すための応答形式。
+type userWithRole struct {
+	*model.User
+	AdminRole string `json:"admin_role"`
+}
+
+func (ctl *UserController) withRole(user *model.User) userWithRole {
+	out := userWithRole{User: user}
+	if ctl.roleLookup != nil && user != nil {
+		if role, err := ctl.roleLookup(user.ID); err == nil {
+			out.AdminRole = role
+		}
+	}
+	return out
 }
 
 func NewUserController(userUsecase usecase.UserUsecase, sessionTimeout time.Duration) *UserController {
@@ -85,7 +110,7 @@ func (ctl *UserController) Login(c *gin.Context) {
 		writeUsecaseError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, user)
+	c.JSON(http.StatusOK, ctl.withRole(user))
 }
 
 // GetMe は既存セッションでの自分のプロフィール取得(ページ再読み込み時など)。
@@ -101,7 +126,7 @@ func (ctl *UserController) GetMe(c *gin.Context) {
 		writeUsecaseError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, user)
+	c.JSON(http.StatusOK, ctl.withRole(user))
 }
 
 // Heartbeat は画面操作が続いている間、フロントエンドが定期的に呼んで最終アクティブ時刻を延長する。

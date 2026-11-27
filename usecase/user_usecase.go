@@ -170,6 +170,9 @@ func (u *userUsecase) Login(firebaseUID string) (*model.User, error) {
 	if user.IsDeleted() {
 		return nil, ErrAccountDeleted
 	}
+	if user.IsSuspended() {
+		return nil, ErrAccountSuspended
+	}
 	if err := u.userDAO.UpdateLastLogin(user.ID); err != nil {
 		return nil, err
 	}
@@ -186,6 +189,9 @@ func (u *userUsecase) GetBySession(firebaseUID string, timeout time.Duration) (*
 	}
 	if user.IsDeleted() {
 		return nil, ErrAccountDeleted
+	}
+	if user.IsSuspended() {
+		return nil, ErrAccountSuspended
 	}
 	if user.LastActiveAt != nil && time.Since(*user.LastActiveAt) > timeout {
 		return nil, ErrSessionTimeout

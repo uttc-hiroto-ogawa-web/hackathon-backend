@@ -63,6 +63,10 @@ func (u *accountUsecase) Restore(firebaseUID string) (*model.User, error) {
 		return nil, ErrUserNotRegistered
 	}
 	if user.IsDeleted() {
+		// 運営が退会処理したアカウントは、利用者自身では復旧できない(運営が管理画面から戻す)
+		if user.DeletedByAdmin {
+			return nil, ErrWithdrawnByAdmin
+		}
 		if err := u.userDAO.SetDeleted(user.ID, false); err != nil {
 			return nil, err
 		}

@@ -23,6 +23,7 @@ const (
 	CodeUserNotRegistered = "USER_NOT_REGISTERED"
 	CodeSessionTimeout    = "SESSION_TIMEOUT"
 	CodeAccountDeleted    = "ACCOUNT_DELETED"
+	CodeAccountSuspended  = "ACCOUNT_SUSPENDED"
 	CodeInvalidToken      = "INVALID_TOKEN"
 )
 
@@ -95,6 +96,15 @@ func AuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO, inacti
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 				"error": "account has been deleted",
 				"code":  CodeAccountDeleted,
+			})
+			return
+		}
+
+		// 運営により停止されているアカウントは、トークンが有効でもAPIを使わせない(停止は即座に効く)。
+		if user.IsSuspended() {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error": "このアカウントは運営により停止されています。",
+				"code":  CodeAccountSuspended,
 			})
 			return
 		}
