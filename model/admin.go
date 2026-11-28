@@ -91,7 +91,7 @@ type EmailOutbox struct {
 	ToEmail    string     `gorm:"size:255;not null"`
 	Subject    string     `gorm:"size:255;not null"`
 	Body       string     `gorm:"type:text;not null"`
-	Kind       string     `gorm:"size:20;not null"` // notice | password_reset | anomaly
+	Kind       string     `gorm:"size:20;not null"` // notice | password_reset | anomaly | admin_mfa
 	Status     string     `gorm:"size:10;not null;default:pending;index"`
 	Attempts   int        `gorm:"not null;default:0"`
 	LastError  string     `gorm:"size:255"`
@@ -120,3 +120,34 @@ type SystemSetting struct {
 }
 
 func (SystemSetting) TableName() string { return "system_settings" }
+
+// AdminMFAChallenge は、管理画面のログインで本人に送ったメールの認証コード(1回限り)。
+// コードそのものは保存せず、ソルトつきのハッシュだけを保存する。
+type AdminMFAChallenge struct {
+	ID         uint64    `gorm:"primaryKey"`
+	UserID     uint      `gorm:"not null;index:idx_mfa_user_created,priority:1"`
+	CodeHash   string    `gorm:"size:64;not null"`
+	Salt       string    `gorm:"size:32;not null"`
+	Attempts   int       `gorm:"not null;default:0"`
+	ExpiresAt  time.Time `gorm:"not null"`
+	ConsumedAt *time.Time
+	IP         string    `gorm:"size:64"`
+	CreatedAt  time.Time `gorm:"index:idx_mfa_user_created,priority:2"`
+}
+
+func (AdminMFAChallenge) TableName() string { return "admin_mfa_challenges" }
+
+// AdminSession は、メールコードの確認を終えた管理画面のセッション。
+// トークンそのものは保存せず、SHA-256のハッシュだけを保存する。
+type AdminSession struct {
+	ID         uint64 `gorm:"primaryKey"`
+	UserID     uint   `gorm:"not null;index"`
+	TokenHash  string `gorm:"size:64;not null;uniqueIndex"`
+	IP         string `gorm:"size:64"`
+	CreatedAt  time.Time
+	LastSeenAt time.Time `gorm:"not null"`
+	ExpiresAt  time.Time `gorm:"not null"`
+	RevokedAt  *time.Time
+}
+
+func (AdminSession) TableName() string { return "admin_sessions" }

@@ -62,7 +62,8 @@ type Config struct {
 
 	// AIDailyTokenLimit は1ユーザーの1日のAI利用上限(トークン)。0なら「1商品の出品の最大利用量×3」(usecase.DefaultAIDailyTokenLimit)。
 	AIDailyTokenLimit int64
-	// AuditRetentionDays は監査ログを残す日数(0以下なら削除しない)。
+	// AuditRetentionDays は操作ログ(監査ログ)を残す日数。これより古いものは自動で削除する。
+	// 未設定・不正・0以下のときは既定の90日(個人情報を含むログを、期限なく残さないため)。
 	AuditRetentionDays int
 
 	// ---- 管理画面・メール ----
@@ -78,6 +79,13 @@ type Config struct {
 	FrontendURL string
 	// AdminBootstrapEmails は、管理運用者が1人もいないときだけ、起動時に管理運用者にするユーザーのメールアドレス。
 	AdminBootstrapEmails []string
+	// ---- 管理画面の認証(Phase 14) ----
+	// AdminMFACodeTTL はメールの認証コードの有効期間、AdminSessionTTL は管理画面のセッションの最大の長さ、
+	// AdminSessionIdle は操作が無いまま失効するまでの時間、AdminReauthWindow は重要な操作の前に求めるパスワード再入力の有効期間。
+	AdminMFACodeTTL   time.Duration
+	AdminSessionTTL   time.Duration
+	AdminSessionIdle  time.Duration
+	AdminReauthWindow time.Duration
 	// MaintenanceDefaultOn は、メンテナンスモードの初期状態(管理画面で一度も切り替えていないとき)。既定はON。
 	MaintenanceDefaultOn bool
 
@@ -153,6 +161,10 @@ func Load() *Config {
 		MailFromName:         getEnv("MAIL_FROM_NAME", "フリマアプリ運営"),
 		FrontendURL:          strings.TrimSpace(getEnv("FRONTEND_URL", "")),
 		AdminBootstrapEmails: splitList(getEnv("ADMIN_BOOTSTRAP_EMAILS", "")),
+		AdminMFACodeTTL:      durationOr("ADMIN_MFA_CODE_MINUTES", 10, 1, 60, time.Minute),
+		AdminSessionTTL:      durationOr("ADMIN_SESSION_HOURS", 8, 1, 72, time.Hour),
+		AdminSessionIdle:     durationOr("ADMIN_SESSION_IDLE_MINUTES", 30, 5, 480, time.Minute),
+		AdminReauthWindow:    durationOr("ADMIN_REAUTH_MINUTES", 5, 1, 30, time.Minute),
 		MaintenanceDefaultOn: !strings.EqualFold(strings.TrimSpace(getEnv("MAINTENANCE_DEFAULT_ON", "true")), "false"),
 
 		MaxConcurrentRequests: atoiOr(getEnv("MAX_CONCURRENT_REQUESTS", "200"), 200),
@@ -225,4 +237,14 @@ func splitList(v string) []string {
 		}
 	}
 	return out
+}
+
+// durationOr は、環境変数(整数)を unit 単位の時間として読む。未設定・不正・範囲外なら既定値にする(安全側の既定値へ戻す)。
+func durationOr(key string, def, min, max int, unit time.Duration) time.Duration {
+	n := atoiOr(getEnv(key, strconv.Itoa(def)), def)
+	if n < min || n > max {
+		log.Printf("[config] %s=%d is out of range (%d-%d); using %d", key, n, min, max, def)
+		n = def
+	}
+	return time.Duration(n) * unit
 }

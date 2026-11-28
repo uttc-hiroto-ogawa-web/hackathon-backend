@@ -84,3 +84,16 @@ func (e *ProhibitedError) Label() string {
 	}
 	return prohibitedLabels["other_illegal"]
 }
+
+// 管理画面のメールコード認証(Phase 14)。
+var (
+	// ErrAdminMFARequired は、管理画面のセッション(メールコードの確認済み)が無い・期限切れ・失効していること。
+	ErrAdminMFARequired = errors.New("admin mfa required")
+	// ErrMFACodeInvalid は、コードが違う・期限切れ・試行回数の超過(どれなのかは区別して教えない)。
+	ErrMFACodeInvalid = errors.New("mfa code invalid")
+	// ErrMFACooldown は、コードの再送が早すぎること。ErrMFATooMany は、1時間あたりの送信回数の超過。
+	ErrMFACooldown = errors.New("mfa resend cooldown")
+	ErrMFATooMany  = errors.New("mfa too many codes")
+	// ErrAdminPasswordRequired は、メール/パスワードでログインできないアカウントは、管理画面を使えないこと(再ログインに必要)。
+	ErrAdminPasswordRequired = errors.New("admin requires password login")
+)

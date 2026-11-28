@@ -68,8 +68,9 @@ func (d *outboxDAO) MarkFailed(id uint64, reason string) error {
 	return d.db.Exec(`
 		UPDATE email_outbox
 		SET attempts = attempts + 1, last_error = ?, claim_token = NULL,
+		    body = IF(attempts + 1 >= ? AND kind = 'admin_mfa', '', body),
 		    status = IF(attempts + 1 >= ?, ?, ?)
-		WHERE id = ?`, reason, MaxEmailAttempts, model.EmailFailed, model.EmailPending, id).Error
+		WHERE id = ?`, reason, MaxEmailAttempts, MaxEmailAttempts, model.EmailFailed, model.EmailPending, id).Error
 }
 
 func (d *outboxDAO) ReleaseStale(olderThan time.Time) error {

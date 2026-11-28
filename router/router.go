@@ -132,6 +132,14 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	}
 	adminUsecase := usecase.NewAdminUsecase(adminDAO, adminUserDAO, adminActivityDAO, outboxDAO,
 		usecase.NewFirebaseIdentity(authClient), mailEnabled)
+	// 管理画面のメールコード認証(多要素認証)。コードの送信にメールが必須(メール未設定だと管理画面にログインできない)
+	adminAuthUsecase := usecase.NewAdminAuthUsecase(usecase.AdminAuthConfig{
+		CodeTTL: cfg.AdminMFACodeTTL, SessionTTL: cfg.AdminSessionTTL, SessionIdle: cfg.AdminSessionIdle,
+		ResendCooldown: 60 * time.Second, MaxCodesPerHr: 5, MaxAttempts: 5,
+	}, dao.NewAdminAuthDAO(db), userDAO, outboxDAO, usecase.NewFirebaseIdentity(authClient), mailEnabled)
+	adminAuthUsecase.Start()
+	adminUsecase.WithSessionRevoker(adminAuthUsecase)
+	reauthWindow := cfg.AdminReauthWindow
 	noticeUsecase := usecase.NewNoticeUsecase(noticeDAO, userDAO, adminUserDAO, outboxDAO, mailEnabled, cfg.FrontendURL)
 	if mailEnabled {
 		notifier := usecase.NewAnomalyNotifier(adminDAO, outboxDAO, cfg.FrontendURL)
@@ -147,6 +155,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	accountController := controller.NewAccountController(accountUsecase)
 	activityController := controller.NewActivityController(activityUsecase).WithNotices(noticeUsecase)
 	noticeController := controller.NewNoticeController(noticeUsecase)
+	adminAuthController := controller.NewAdminAuthController(adminAuthUsecase, int(reauthWindow/time.Minute))
 	adminController := controller.NewAdminController(adminUsecase, noticeUsecase, maintenance)
 	aiController := controller.NewAIController(aiUsecase, productUsecase)
 	priceController := controller.NewPriceController(priceUsecase)
@@ -241,28 +250,40 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	}
 
 	// ---- 管理画面のAPI ----
-	// 権限(管理運用者・管理閲覧者)は、リクエストのたびにDBで確認する。変更を伴うものは管理運用者だけ。
+	// 守り方(上から順に、すべて満たさないと通らない):
+	//  1) Firebaseのパスワードログイン(authMW)  2) 管理者権限(リクエストのたびにDBで確認)
+	//  3) 登録メールアドレスに届いたコードの確認済みセッション(多要素認証)
+	//  4) 変更を伴う操作は管理運用者だけ + 直前にパスワードで再ログインしていること
 	// 管理画面の操作は、閲覧も含めてすべて操作ログに残る。メンテナンス中でも使える。
 	admin := api.Group("/admin")
 	admin.Use(authMW, middleware.AdminRequired(adminUsecase.RoleOf), middleware.RateLimitPerUser(300, time.Minute))
 	{
-		admin.GET("/me", adminController.Me)
-		admin.GET("/users", adminController.ListUsers)
-		admin.GET("/users/:id", adminController.GetUser)
-		admin.GET("/users/:id/activities", adminController.ListUserActivities)
-		admin.GET("/logs", adminController.ListLogs)
-		admin.GET("/admins", adminController.ListAdmins)
-		admin.GET("/maintenance", adminController.GetMaintenance)
-		admin.GET("/notices", adminController.ListNotices)
+		// メール認証の前でも呼べるもの
+		admin.GET("/me", adminAuthController.Me)
+		admin.POST("/mfa/send", adminAuthController.SendCode)
+		admin.POST("/mfa/verify", adminAuthController.VerifyCode)
 
-		op := admin.Group("")
-		op.Use(middleware.OperatorRequired())
+		secured := admin.Group("")
+		secured.Use(middleware.AdminSessionRequired(adminAuthUsecase.CheckSession))
 		{
-			op.PATCH("/users/:id", adminController.UpdateUser)
-			op.POST("/users/:id/messages/:mid/reveal", adminController.RevealMessage)
-			op.PUT("/admins", adminController.ChangeRoles)
-			op.PUT("/maintenance", adminController.SetMaintenance)
-			op.POST("/notices", adminController.SendNotice)
+			secured.POST("/mfa/logout", adminAuthController.Logout)
+			secured.GET("/users", adminController.ListUsers)
+			secured.GET("/users/:id", adminController.GetUser)
+			secured.GET("/users/:id/activities", adminController.ListUserActivities)
+			secured.GET("/logs", adminController.ListLogs)
+			secured.GET("/admins", adminController.ListAdmins)
+			secured.GET("/maintenance", adminController.GetMaintenance)
+			secured.GET("/notices", adminController.ListNotices)
+
+			op := secured.Group("")
+			op.Use(middleware.OperatorRequired(), middleware.RecentLoginRequired(reauthWindow))
+			{
+				op.PATCH("/users/:id", adminController.UpdateUser)
+				op.POST("/users/:id/messages/:mid/reveal", adminController.RevealMessage)
+				op.PUT("/admins", adminController.ChangeRoles)
+				op.PUT("/maintenance", adminController.SetMaintenance)
+				op.POST("/notices", adminController.SendNotice)
+			}
 		}
 	}
 

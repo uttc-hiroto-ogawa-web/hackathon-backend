@@ -29,12 +29,6 @@ func list(c *gin.Context, items interface{}, total int64, page, limit int) {
 // auditDetail は、操作ログに残す内容(変更の内容・理由など)を設定する。リクエスト本文そのものは残さない。
 func auditDetail(c *gin.Context, summary string) { c.Set(middleware.CtxKeyAuditDetail, summary) }
 
-// Me は、ログイン中の管理者の権限を返す。
-func (ctl *AdminController) Me(c *gin.Context) {
-	id, _ := middleware.CurrentUserID(c)
-	c.JSON(http.StatusOK, gin.H{"user_id": id, "role": middleware.CurrentAdminRole(c)})
-}
-
 // ListUsers は、ユーザー検索(キーワード・除外・利用ステータス・登録日・並べ替え)。
 func (ctl *AdminController) ListUsers(c *gin.Context) {
 	page, limit := parsePaging(c, 20)

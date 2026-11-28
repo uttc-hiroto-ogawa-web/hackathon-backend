@@ -89,6 +89,16 @@ func writeUsecaseError(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": "このアカウントはパスワードを使わないログイン(Google・Appleなど)のため、パスワードを再設定できません。", "code": "NO_PASSWORD_PROVIDER"})
 	case errors.Is(err, usecase.ErrMailNotConfigured):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "メールの送信が設定されていないため、実行できません。", "code": "MAIL_NOT_CONFIGURED"})
+	case errors.Is(err, usecase.ErrAdminMFARequired):
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "管理画面のメール認証が必要です。", "code": "ADMIN_MFA_REQUIRED"})
+	case errors.Is(err, usecase.ErrMFACodeInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "認証コードが正しくないか、有効期限が切れています。コードを再送してやり直してください。", "code": "MFA_CODE_INVALID"})
+	case errors.Is(err, usecase.ErrMFACooldown):
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "認証コードの再送は、前回から1分以上あけてください。", "code": "MFA_COOLDOWN"})
+	case errors.Is(err, usecase.ErrMFATooMany):
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "認証コードの送信回数が上限に達しました。しばらくしてからやり直してください。", "code": "MFA_TOO_MANY"})
+	case errors.Is(err, usecase.ErrAdminPasswordRequired):
+		c.JSON(http.StatusConflict, gin.H{"error": "管理画面を使うには、メールアドレスとパスワードでログインできるアカウントが必要です。", "code": "ADMIN_PASSWORD_REQUIRED"})
 	case errors.Is(err, usecase.ErrMessageNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "メッセージが見つかりません。", "code": "MESSAGE_NOT_FOUND"})
 	case errors.Is(err, usecase.ErrNoticeTargetNotFound):

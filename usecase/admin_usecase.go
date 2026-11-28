@@ -83,6 +83,7 @@ type AdminUsecase interface {
 	RoleOf(userID uint) (string, error)
 	ListAdmins() ([]dao.AdminEntry, error)
 	ChangeRoles(actorID uint, changes []RoleChangeInput) (string, error)
+	WithSessionRevoker(r SessionRevoker)
 	SearchUsers(raw RawAdminUserSearch, page, limit int) ([]dao.AdminUserRow, int64, error)
 	GetUser(id uint) (*AdminUserDetail, error)
 	ApplyUserChange(ctx context.Context, actorID, targetID uint, in UserChangeInput) (*UserChangeResult, error)
@@ -98,6 +99,13 @@ type adminUsecase struct {
 	identity    IdentityProvider
 	mailEnabled bool
 	siteName    string
+	// sessions は、権限を外したときに、その人の管理画面のセッションを失効させる(設定されていれば)
+	sessions SessionRevoker
+}
+
+// SessionRevoker は、ユーザーの管理画面のセッションを、すべて失効させる。
+type SessionRevoker interface {
+	RevokeUserSessions(userID uint) error
 }
 
 func NewAdminUsecase(adminDAO dao.AdminDAO, userDAO dao.AdminUserDAO, activityDAO dao.AdminActivityDAO,
@@ -105,6 +113,9 @@ func NewAdminUsecase(adminDAO dao.AdminDAO, userDAO dao.AdminUserDAO, activityDA
 	return &adminUsecase{adminDAO: adminDAO, userDAO: userDAO, activityDAO: activityDAO,
 		outbox: outbox, identity: identity, mailEnabled: mailEnabled, siteName: "フリマアプリ"}
 }
+
+// WithSessionRevoker は、権限を外したときにセッションを失効させる処理を設定する。
+func (u *adminUsecase) WithSessionRevoker(r SessionRevoker) { u.sessions = r }
 
 func (u *adminUsecase) RoleOf(userID uint) (string, error) { return u.adminDAO.GetRole(userID) }
 
@@ -171,6 +182,16 @@ func (u *adminUsecase) ChangeRoles(actorID uint, changes []RoleChangeInput) (str
 			return "", ErrLastOperator
 		}
 		return "", err
+	}
+	// 権限を外した人は、管理画面のセッションもすぐ失効させる(権限はリクエストごとにも確認しているが、念のため)
+	if u.sessions != nil {
+		for _, ch := range apply {
+			if ch.Role == "" {
+				if err := u.sessions.RevokeUserSessions(ch.UserID); err != nil {
+					log.Printf("[admin] failed to revoke sessions of user %d: %v", ch.UserID, err)
+				}
+			}
+		}
 	}
 	return "権限変更: " + strings.Join(parts, ", "), nil
 }

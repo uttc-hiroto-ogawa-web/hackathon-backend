@@ -85,7 +85,7 @@ func (l *Logger) Record(e model.AuditLog) {
 	}
 }
 
-// Start は、バッファのログをDBへまとめて書き込む処理と、古いログの削除(1日1回)を始める。
+// Start は、バッファのログをDBへまとめて書き込む処理と、古いログの削除(6時間ごと)を始める。
 // retention が0以下なら、古いログを削除しない。
 func (l *Logger) Start(retention time.Duration) {
 	go l.writeLoop()
@@ -123,14 +123,17 @@ func (l *Logger) writeLoop() {
 	}
 }
 
+// purgeLoop は、保持期間(retention)より古い操作ログを、起動時と6時間ごとに削除する。
+// Cloud Runはインスタンスが止まることがあるため、1日1回ではなく、起動のたびにも実行する。
 func (l *Logger) purgeLoop(retention time.Duration) {
+	log.Printf("[audit] retention: keeping the last %.0f days of audit logs", retention.Hours()/24)
 	for {
 		if n, err := l.sink.DeleteOlderThan(time.Now().Add(-retention)); err != nil {
 			log.Printf("[audit] purge failed: %v", err)
 		} else if n > 0 {
 			log.Printf("[audit] purged %d old entries", n)
 		}
-		time.Sleep(24 * time.Hour)
+		time.Sleep(6 * time.Hour)
 	}
 }
 

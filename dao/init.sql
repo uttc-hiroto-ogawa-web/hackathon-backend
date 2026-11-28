@@ -406,3 +406,37 @@ CREATE TABLE IF NOT EXISTS system_settings (
 
     PRIMARY KEY (`key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- 管理画面のメールコード認証(コードはハッシュだけを保存。使用済み・期限切れは定期的に削除する)
+CREATE TABLE IF NOT EXISTS admin_mfa_challenges (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id         BIGINT UNSIGNED NOT NULL,
+    code_hash       VARCHAR(64) NOT NULL,
+    salt            VARCHAR(32) NOT NULL,
+    attempts        INT NOT NULL DEFAULT 0,
+    expires_at      DATETIME(6) NOT NULL,
+    consumed_at     DATETIME(6) NULL,
+    ip              VARCHAR(64) NULL,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    INDEX idx_mfa_user_created (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- 管理画面のセッション(トークンはハッシュだけを保存)
+CREATE TABLE IF NOT EXISTS admin_sessions (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id         BIGINT UNSIGNED NOT NULL,
+    token_hash      VARCHAR(64) NOT NULL,
+    ip              VARCHAR(64) NULL,
+    created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    last_seen_at    DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    expires_at      DATETIME(6) NOT NULL,
+    revoked_at      DATETIME(6) NULL,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_admin_sessions_token (token_hash),
+    INDEX idx_admin_sessions_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

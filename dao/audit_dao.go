@@ -25,7 +25,18 @@ func (d *auditDAO) InsertBatch(logs []model.AuditLog) error {
 	return d.db.Create(&logs).Error
 }
 
+// DeleteOlderThan は t より古い操作ログを削除する。長いロックでほかの処理を止めないよう、5000件ずつ消す。
 func (d *auditDAO) DeleteOlderThan(t time.Time) (int64, error) {
-	res := d.db.Where("created_at < ?", t).Delete(&model.AuditLog{})
-	return res.RowsAffected, res.Error
+	var total int64
+	for {
+		res := d.db.Exec(`DELETE FROM audit_logs WHERE created_at < ? ORDER BY id ASC LIMIT 5000`, t)
+		if res.Error != nil {
+			return total, res.Error
+		}
+		total += res.RowsAffected
+		if res.RowsAffected < 5000 {
+			return total, nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
