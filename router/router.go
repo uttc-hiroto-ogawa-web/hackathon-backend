@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"hackathon-backend/mailer"
 	"hackathon-backend/middleware"
 	"hackathon-backend/pricing"
+	"hackathon-backend/translate"
 	"hackathon-backend/usecase"
 	"hackathon-backend/video"
 
@@ -157,6 +159,30 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	noticeController := controller.NewNoticeController(noticeUsecase)
 	adminAuthController := controller.NewAdminAuthController(adminAuthUsecase, int(reauthWindow/time.Minute))
 	adminController := controller.NewAdminController(adminUsecase, noticeUsecase, maintenance)
+
+	// 多言語対応(Phase 15)。DEEPL_API_KEY が未設定なら翻訳は無効(日本語だけで動き、非表示語の変換は行う)。
+	// (型つきのnilがインターフェースに入らないよう、設定されたときだけ代入する)
+	var trBackend translate.Backend
+	var trGlossary translate.GlossaryAPI
+	if cfg.DeepLAPIKey != "" {
+		deepl := translate.NewClient(cfg.DeepLAPIKey, cfg.DeepLAPIURL)
+		trBackend, trGlossary = deepl, deepl
+		log.Printf("[translate] DeepL enabled (style rules: %v)", cfg.DeepLStyleRules)
+	} else {
+		log.Println("[translate] DEEPL_API_KEY is empty; translation is disabled")
+	}
+	translationService := usecase.NewTranslationService(dao.NewTranslationDAO(db), settingsDAO, trBackend, trGlossary,
+		usecase.TranslationOptions{
+			StyleRules: cfg.DeepLStyleRules, UserLimit: cfg.TranslateUserDailyChars,
+			AnonLimit: cfg.TranslateAnonDailyChars, GlobalLimit: cfg.TranslateGlobalDailyChars,
+		})
+	if err := translationService.Load(); err != nil {
+		// 読み込めない間は、非表示語・翻訳しない語が効かない。気づけるよう、目立つログを残す
+		log.Printf("[translate][warn] failed to load translation rules (hidden words are NOT applied until it succeeds): %v", err)
+	}
+	translationService.StartRefresher(context.Background())
+	translationController := controller.NewTranslationController(translationService)
+	adminTranslationController := controller.NewAdminTranslationController(translationService)
 	aiController := controller.NewAIController(aiUsecase, productUsecase)
 	priceController := controller.NewPriceController(priceUsecase)
 	rankingController := controller.NewRankingController(usecase.NewRankingUsecase(rankingDAO, productDAO))
@@ -175,6 +201,12 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 		// ---- 公開ルート ----
 		// メンテナンス中かどうか(フロントエンドの画面切り替え用。未ログインでも確認できる)
 		api.GET("/maintenance", middleware.RateLimitPerIP(240, time.Minute), adminController.PublicMaintenance)
+		// 言語の切り替え・画面の翻訳(未ログインでも使える。ログイン済みならユーザーごと、未ログインならIPごとに文字数を制限する)
+		api.GET("/i18n/config", middleware.RateLimitPerIP(120, time.Minute), translationController.Config)
+		api.POST("/i18n/translate",
+			middleware.OptionalAuthMiddleware(authClient, userDAO),
+			middleware.RateLimitPerIP(300, time.Minute), middleware.RateLimitPerUser(300, time.Minute),
+			translationController.Translate)
 		api.GET("/profiles/:id", userController.GetPublicProfile)
 		api.GET("/profiles/:id/avatar", userController.GetAvatar)
 		api.GET("/profiles/:id/products", productController.ListSellerProducts)
@@ -274,6 +306,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 			secured.GET("/admins", adminController.ListAdmins)
 			secured.GET("/maintenance", adminController.GetMaintenance)
 			secured.GET("/notices", adminController.ListNotices)
+			secured.GET("/translation", adminTranslationController.Get)
 
 			op := secured.Group("")
 			op.Use(middleware.OperatorRequired(), middleware.RecentLoginRequired(reauthWindow))
@@ -283,6 +316,11 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 				op.PUT("/admins", adminController.ChangeRoles)
 				op.PUT("/maintenance", adminController.SetMaintenance)
 				op.POST("/notices", adminController.SendNotice)
+				op.PUT("/translation/rules", adminTranslationController.ReplaceRules)
+				op.PUT("/translation/pages", adminTranslationController.ReplacePages)
+				op.POST("/translation/manual", adminTranslationController.UpsertManual)
+				op.DELETE("/translation/manual/:id", adminTranslationController.DeleteManual)
+				op.POST("/translation/sync", adminTranslationController.Resync)
 			}
 		}
 	}

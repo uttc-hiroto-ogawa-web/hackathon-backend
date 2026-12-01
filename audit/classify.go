@@ -37,6 +37,12 @@ var actionTable = map[string]struct{ category, summary string }{
 	"PATCH /api/admin/users/:id":                     {"admin", "ユーザーのアカウントを変更"},
 	"PUT /api/admin/admins":                          {"admin", "管理者権限を変更"},
 	"POST /api/admin/notices":                        {"admin", "お知らせを送信"},
+	"GET /api/admin/translation":                     {"admin", "翻訳設定を確認"},
+	"PUT /api/admin/translation/rules":               {"admin", "翻訳ルールを変更"},
+	"PUT /api/admin/translation/pages":               {"admin", "自動翻訳を禁止するページを変更"},
+	"POST /api/admin/translation/manual":             {"admin", "確認済みの翻訳を登録"},
+	"DELETE /api/admin/translation/manual/:id":       {"admin", "確認済みの翻訳を削除"},
+	"POST /api/admin/translation/sync":               {"admin", "翻訳ルールをDeepLへ再反映"},
 	"POST /api/admin/users/:id/messages/:mid/reveal": {"admin", "メッセージ内容を閲覧"},
 }
 

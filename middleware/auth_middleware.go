@@ -147,3 +147,23 @@ func CurrentFirebaseToken(c *gin.Context) (*firebaseauth.Token, bool) {
 	token, ok := v.(*firebaseauth.Token)
 	return token, ok
 }
+
+// OptionalAuthMiddleware は、有効なFirebaseトークンがあればアプリ上のユーザーIDをセットし、
+// 無い・無効なときは、未ログインのまま通す(拒否しない)。
+// 未ログイン画面(ログイン・新規登録)でも使える公開API(翻訳)で、ユーザーごとの制限に使う。
+// 最終アクティブ時刻は更新せず、無操作によるタイムアウトの判定にも使わない(自動の通信で、無操作ログアウトを妨げないため)。
+func OptionalAuthMiddleware(authClient *firebaseauth.Client, userDAO dao.UserDAO) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		header := c.GetHeader("Authorization")
+		if strings.HasPrefix(header, "Bearer ") {
+			idToken := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+			if token, err := authClient.VerifyIDToken(c.Request.Context(), idToken); err == nil {
+				if user, err := userDAO.FindByFirebaseUID(token.UID); err == nil && user != nil &&
+					user.DeletedAt == nil && !user.IsSuspended() {
+					c.Set(ContextKeyUserID, user.ID)
+				}
+			}
+		}
+		c.Next()
+	}
+}

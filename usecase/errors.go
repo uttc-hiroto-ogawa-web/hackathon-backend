@@ -42,6 +42,8 @@ var (
 	ErrMailNotConfigured    = errors.New("mail is not configured")
 	ErrMessageNotFound      = errors.New("message not found")
 	ErrNoticeTargetNotFound = errors.New("notice target user not found")
+	// 翻訳設定(Phase 15): 確認済みの翻訳が見つからない
+	ErrTranslationNotFound = errors.New("translation entry not found")
 	// 出品中(未売却)の商品が残っているため退会できない
 	ErrHasActiveListings = errors.New("account has active listings")
 )

@@ -99,6 +99,8 @@ func writeUsecaseError(c *gin.Context, err error) {
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "認証コードの送信回数が上限に達しました。しばらくしてからやり直してください。", "code": "MFA_TOO_MANY"})
 	case errors.Is(err, usecase.ErrAdminPasswordRequired):
 		c.JSON(http.StatusConflict, gin.H{"error": "管理画面を使うには、メールアドレスとパスワードでログインできるアカウントが必要です。", "code": "ADMIN_PASSWORD_REQUIRED"})
+	case errors.Is(err, usecase.ErrTranslationNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "指定の翻訳が見つかりません。", "code": "TRANSLATION_NOT_FOUND"})
 	case errors.Is(err, usecase.ErrMessageNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "メッセージが見つかりません。", "code": "MESSAGE_NOT_FOUND"})
 	case errors.Is(err, usecase.ErrNoticeTargetNotFound):

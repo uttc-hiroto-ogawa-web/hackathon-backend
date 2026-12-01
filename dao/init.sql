@@ -440,3 +440,59 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
     UNIQUE KEY uq_admin_sessions_token (token_hash),
     INDEX idx_admin_sessions_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+-- ---- 多言語対応(Phase 15) ----
+-- 翻訳ルール(DeepLの用語集・カスタムルール、翻訳しない語、非表示語)
+CREATE TABLE IF NOT EXISTS translation_rules (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    kind          VARCHAR(16) NOT NULL,
+    lang          VARCHAR(8) NOT NULL,
+    source_term   VARCHAR(100) NOT NULL,
+    target_term   VARCHAR(300) NOT NULL DEFAULT '',
+    created_by    BIGINT UNSIGNED NULL,
+    created_at    DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at    DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    INDEX idx_translation_rules_kind (kind, lang)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 自動翻訳を使わないページ(パターン)
+CREATE TABLE IF NOT EXISTS translation_no_auto_pages (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    pattern       VARCHAR(100) NOT NULL,
+    created_at    DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_no_auto_pattern (pattern)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 人が確認済みの翻訳文(自動翻訳を禁止したページで表示する)
+CREATE TABLE IF NOT EXISTS translation_manual (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    scope         VARCHAR(100) NOT NULL,
+    lang          VARCHAR(8) NOT NULL,
+    source_hash   CHAR(64) NOT NULL,
+    source_text   TEXT NOT NULL,
+    translated    TEXT NOT NULL,
+    updated_by    BIGINT UNSIGNED NULL,
+    created_at    DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at    DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_translation_manual (scope, lang, source_hash),
+    INDEX idx_translation_manual_lookup (lang, source_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 画面の文言のDeepL翻訳結果の保存(利用者が入力した文章は保存しない)
+CREATE TABLE IF NOT EXISTS translation_cache (
+    hash          CHAR(64) NOT NULL,
+    lang          VARCHAR(8) NOT NULL,
+    rules_version BIGINT NOT NULL,
+    text          TEXT NOT NULL,
+    created_at    DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (hash),
+    INDEX idx_translation_cache_version (rules_version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -13,10 +13,12 @@ const CodeMaintenance = "MAINTENANCE_MODE"
 // maintenanceExempt は、メンテナンス中でも通す、ルートの形("METHOD /route")。
 // 管理画面にログインして、メンテナンスを解除できるようにするためのもの。
 var maintenanceExempt = map[string]bool{
-	"GET /health":           true,
-	"GET /api/maintenance":  true, // メンテナンス中かどうかの確認(公開)
-	"GET /api/users/me":     true, // ログイン後に、自分の情報(管理者権限を含む)を取得する
-	"POST /api/users/login": true,
+	"GET /health":              true,
+	"GET /api/maintenance":     true, // メンテナンス中かどうかの確認(公開)
+	"GET /api/users/me":        true, // ログイン後に、自分の情報(管理者権限を含む)を取得する
+	"POST /api/users/login":    true,
+	"GET /api/i18n/config":     true, // 言語の切り替え(メンテナンス画面も翻訳する)
+	"POST /api/i18n/translate": true,
 }
 
 // MaintenanceMiddleware は、メンテナンスモード中、管理画面のAPI(/api/admin/ 以下)と上の例外以外を 503(MAINTENANCE_MODE)で止める。

@@ -27,6 +27,7 @@ var (
 	auditSkipped = map[string]bool{
 		"POST /api/products/:id/view": true,
 		"POST /api/users/heartbeat":   true,
+		"POST /api/i18n/translate":    true, // 画面を開くたびに呼ばれる(本文は記録しないが、件数が多いため)
 	}
 )
 

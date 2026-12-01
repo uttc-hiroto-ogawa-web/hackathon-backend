@@ -89,6 +89,18 @@ type Config struct {
 	// MaintenanceDefaultOn は、メンテナンスモードの初期状態(管理画面で一度も切り替えていないとき)。既定はON。
 	MaintenanceDefaultOn bool
 
+	// ---- 多言語対応(DeepL。Phase 15) ----
+	// DeepLAPIKey が空なら翻訳機能は無効(言語の切り替えが表示されず、日本語だけで動く)。
+	// キーの末尾が「:fx」なら無料プラン、そうでなければ有料プランのURLを使う(DeepLAPIURLで上書きできる)。
+	DeepLAPIKey string
+	DeepLAPIURL string
+	// DeepLStyleRules がtrueのとき、管理画面の「カスタムルール」をDeepLのスタイルルールへ反映する(有料プランのみ)。
+	DeepLStyleRules bool
+	// 翻訳に使える文字数(DeepLへ送る分)の、1日あたりの上限。ログイン中のユーザー・未ログイン(IPごと)・サイト全体。
+	TranslateUserDailyChars   int
+	TranslateAnonDailyChars   int
+	TranslateGlobalDailyChars int
+
 	// MaxConcurrentRequests は同時に処理するリクエスト数の上限(超えると503 SERVICE_OVERLOADED)。0で無効。
 	MaxConcurrentRequests int
 
@@ -166,6 +178,13 @@ func Load() *Config {
 		AdminSessionIdle:     durationOr("ADMIN_SESSION_IDLE_MINUTES", 30, 5, 480, time.Minute),
 		AdminReauthWindow:    durationOr("ADMIN_REAUTH_MINUTES", 5, 1, 30, time.Minute),
 		MaintenanceDefaultOn: !strings.EqualFold(strings.TrimSpace(getEnv("MAINTENANCE_DEFAULT_ON", "true")), "false"),
+
+		DeepLAPIKey:               strings.TrimSpace(getEnv("DEEPL_API_KEY", "")),
+		DeepLAPIURL:               strings.TrimSpace(getEnv("DEEPL_API_URL", "")),
+		DeepLStyleRules:           strings.EqualFold(strings.TrimSpace(getEnv("DEEPL_STYLE_RULES", "false")), "true"),
+		TranslateUserDailyChars:   atoiOr(getEnv("TRANSLATE_USER_DAILY_CHARS", "30000"), 30000),
+		TranslateAnonDailyChars:   atoiOr(getEnv("TRANSLATE_ANON_DAILY_CHARS", "10000"), 10000),
+		TranslateGlobalDailyChars: atoiOr(getEnv("TRANSLATE_GLOBAL_DAILY_CHARS", "150000"), 150000),
 
 		MaxConcurrentRequests: atoiOr(getEnv("MAX_CONCURRENT_REQUESTS", "200"), 200),
 
