@@ -65,6 +65,9 @@ type AdminAuthUsecase interface {
 	Status(userID uint, token string) (*AdminSessionStatus, error)
 	Logout(userID uint, token string) error
 	RevokeUserSessions(userID uint) error
+	// ConsumeReauth は、重要な操作の再ログイン(Firebaseの認証時刻)を、1つの操作のために使う。
+	// すでに使われた再ログインなら false(その操作は、もう一度パスワードの再入力が必要)。
+	ConsumeReauth(userID uint, token string, authTime int64) (bool, error)
 	// Start は、期限切れ・失効したものを定期的に削除する処理を始める。
 	Start()
 }
@@ -286,6 +289,13 @@ func (u *adminAuthUsecase) CheckSession(userID uint, token string) error {
 		_ = u.dao.TouchSession(s.ID, now)
 	}
 	return nil
+}
+
+func (u *adminAuthUsecase) ConsumeReauth(userID uint, token string, authTime int64) (bool, error) {
+	if token == "" || authTime <= 0 {
+		return false, nil
+	}
+	return u.dao.ConsumeReauth(hashToken(token), userID, authTime)
 }
 
 func (u *adminAuthUsecase) Status(userID uint, token string) (*AdminSessionStatus, error) {

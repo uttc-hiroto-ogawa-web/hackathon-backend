@@ -39,6 +39,8 @@ type ActivityRow struct {
 	UserAgent string    `json:"user_agent"`
 	Detail    string    `json:"detail"`
 	Type      string    `json:"type"` // http | admin | anomaly | quota | purchase | sale | message
+	// ExtraStatus は、1つの行に2つのステータスを見せるときの、2つ目(メッセージの送信: 保存されたメッセージの記録の200)。0なら無し。
+	ExtraStatus int `json:"extra_status"`
 }
 
 type AdminActivityDAO interface {
@@ -51,41 +53,70 @@ type adminActivityDAO struct{ db *gorm.DB }
 
 func NewAdminActivityDAO(db *gorm.DB) AdminActivityDAO { return &adminActivityDAO{db: db} }
 
-// 全ユーザーの操作ログ: 監査ログの表に、ユーザー名を結合する。
+// メッセージの送信は、「送信の操作(監査ログ・HTTP 201)」と「保存されたメッセージ(HTTP 200)」を1つの行にまとめて見せる。
+// 監査ログ側の成功した送信(2xx)は、メッセージの行に置き換わるので、ここでは除く(失敗した送信は、そのまま残る)。
+// 送信の操作者のIP・ブラウザは、送信時に監査ログへ残した「メッセージID」(audit.MessageRef)で結び付ける。
+const (
+	sendActionRoute = "POST /api/messages"
+)
+
+// 1つの行に表示するステータスは、送信の操作(POST)の結果(監査ログに無ければ 201)と、
+// 保存されたメッセージの記録(200)の2つ。下のSQLの COALESCE(a.status, 201) と 200 がそれ。
+
+// 全ユーザーの操作ログ: 監査ログの表に、ユーザー名を結合する。メッセージの送信は、メッセージの行にまとめる。
 const globalActivitySQL = `
 	SELECT CONCAT('audit:', a.id) AS id, a.created_at AS occurred_at, a.user_id AS user_id, COALESCE(u.username, '') AS username,
 	       a.category AS category, a.summary AS summary, a.action AS action, a.status AS status,
-	       a.ip AS ip, a.user_agent AS user_agent, a.detail AS detail, a.type AS type
-	FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id`
+	       a.ip AS ip, a.user_agent AS user_agent, a.detail AS detail, a.type AS type, 0 AS extra_status
+	FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
+	WHERE NOT (a.action = '` + sendActionRoute + `' AND a.status BETWEEN 200 AND 299)
+	UNION ALL
+	SELECT CONCAT('message:', m.id), m.created_at, m.sender_id, COALESCE(su.username, ''),
+	       'message', CONCAT('ユーザーID ', m.receiver_id, ' へメッセージを送信'), '` + sendActionRoute + `',
+	       COALESCE(a.status, 201), COALESCE(a.ip, ''), COALESCE(a.user_agent, ''),
+	       CONCAT('メッセージID ', m.id, ' / ', CHAR_LENGTH(m.content), '文字', IF(m.product_id IS NULL, '', CONCAT(' / 商品ID ', m.product_id))),
+	       'message', 200
+	FROM messages m
+	LEFT JOIN users su ON su.id = m.sender_id
+	LEFT JOIN audit_logs a ON a.action = '` + sendActionRoute + `' AND a.user_id = m.sender_id
+	                      AND a.detail = CONCAT(' | message_id=', m.id)`
 
-// 1人のユーザーの利用履歴: 操作ログ + 購入 + 売却 + メッセージ。
+// 1人のユーザーの利用履歴: 操作ログ + 購入 + 売却 + メッセージ(送信は上と同じ形にまとめる。受信は受信の記録)。
 // メッセージは「いつ・誰と・何文字」だけを見せ、本文は含めない(本文は、理由を記録したうえで別のAPIで見る)。
 // そのため、キーワード検索でメッセージ本文を探られることもない。
 // 商品名は保存時にHTMLエスケープされている(検索側で両方の形に一致させる)。
 const userActivitySQL = `
 	SELECT CONCAT('audit:', a.id) AS id, a.created_at AS occurred_at, a.user_id AS user_id, '' AS username,
 	       a.category AS category, a.summary AS summary, a.action AS action, a.status AS status,
-	       a.ip AS ip, a.user_agent AS user_agent, a.detail AS detail, a.type AS type
+	       a.ip AS ip, a.user_agent AS user_agent, a.detail AS detail, a.type AS type, 0 AS extra_status
 	FROM audit_logs a WHERE a.user_id = ?
+	  AND NOT (a.action = '` + sendActionRoute + `' AND a.status BETWEEN 200 AND 299)
 	UNION ALL
 	SELECT CONCAT('purchase:', pu.id), pu.purchased_at, pu.buyer_id, '',
 	       'purchase', CONCAT('商品「', p.title, '」を購入'), '', 200, '', '',
-	       CONCAT('商品ID ', p.id, ' / 価格 ', p.price, '円 / 出品者ID ', p.seller_id), 'purchase'
+	       CONCAT('商品ID ', p.id, ' / 価格 ', p.price, '円 / 出品者ID ', p.seller_id), 'purchase', 0
 	FROM purchases pu JOIN products p ON p.id = pu.product_id WHERE pu.buyer_id = ?
 	UNION ALL
 	SELECT CONCAT('sale:', pu.id), pu.purchased_at, p.seller_id, '',
 	       'purchase', CONCAT('商品「', p.title, '」が売れた'), '', 200, '', '',
-	       CONCAT('商品ID ', p.id, ' / 価格 ', p.price, '円 / 購入者ID ', pu.buyer_id), 'sale'
+	       CONCAT('商品ID ', p.id, ' / 価格 ', p.price, '円 / 購入者ID ', pu.buyer_id), 'sale', 0
 	FROM purchases pu JOIN products p ON p.id = pu.product_id WHERE p.seller_id = ?
 	UNION ALL
-	SELECT CONCAT('message:', m.id), m.created_at, ?, '',
-	       'message',
-	       IF(m.sender_id = ?, CONCAT('ユーザーID ', m.receiver_id, ' へメッセージを送信'),
-	                           CONCAT('ユーザーID ', m.sender_id, ' からメッセージを受信')),
-	       '', 200, '', '',
+	SELECT CONCAT('message:', m.id), m.created_at, m.sender_id, '',
+	       'message', CONCAT('ユーザーID ', m.receiver_id, ' へメッセージを送信'), '` + sendActionRoute + `',
+	       COALESCE(a.status, 201), COALESCE(a.ip, ''), COALESCE(a.user_agent, ''),
 	       CONCAT('メッセージID ', m.id, ' / ', CHAR_LENGTH(m.content), '文字', IF(m.product_id IS NULL, '', CONCAT(' / 商品ID ', m.product_id))),
-	       'message'
-	FROM messages m WHERE m.sender_id = ? OR m.receiver_id = ?`
+	       'message', 200
+	FROM messages m
+	LEFT JOIN audit_logs a ON a.action = '` + sendActionRoute + `' AND a.user_id = m.sender_id
+	                      AND a.detail = CONCAT(' | message_id=', m.id)
+	WHERE m.sender_id = ?
+	UNION ALL
+	SELECT CONCAT('message:', m.id), m.created_at, m.receiver_id, '',
+	       'message', CONCAT('ユーザーID ', m.sender_id, ' からメッセージを受信'), '', 200, '', '',
+	       CONCAT('メッセージID ', m.id, ' / ', CHAR_LENGTH(m.content), '文字', IF(m.product_id IS NULL, '', CONCAT(' / 商品ID ', m.product_id))),
+	       'message', 0
+	FROM messages m WHERE m.receiver_id = ?`
 
 var activitySortColumns = map[string]string{
 	"time":     "t.occurred_at",
@@ -126,7 +157,7 @@ func (d *adminActivityDAO) Search(s ActivitySearch, page, limit int) ([]Activity
 	if s.UserID != nil {
 		base = userActivitySQL
 		uid := *s.UserID
-		baseArgs = []interface{}{uid, uid, uid, uid, uid, uid, uid}
+		baseArgs = []interface{}{uid, uid, uid, uid, uid}
 	}
 
 	where := []string{"1=1"}

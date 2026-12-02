@@ -3,6 +3,8 @@ package controller
 import (
 	"net/http"
 
+	"hackathon-backend/audit"
+	"hackathon-backend/middleware"
 	"hackathon-backend/usecase"
 
 	"github.com/gin-gonic/gin"
@@ -40,6 +42,8 @@ func (ctl *MessageController) SendMessage(c *gin.Context) {
 		writeUsecaseError(c, err)
 		return
 	}
+	// 管理画面の操作ログで、送信の操作と保存されたメッセージを1つの行にまとめるための、メッセージのID(本文は記録しない)
+	c.Set(middleware.CtxKeyAuditDetail, audit.MessageRef(message.ID))
 	c.JSON(http.StatusCreated, message)
 }
 

@@ -104,16 +104,65 @@ func CurrentAdminSessionToken(c *gin.Context) string {
 	return s
 }
 
-// RecentLoginRequired は、重要な操作(権限変更・退会・メッセージ本文の表示など)の直前に、パスワードで再ログインしていることを求める。
-// Firebaseの IDトークンの auth_time(最後にパスワードなどで認証した時刻)が window 以内であること。
+// RecentLoginRequired は、重要な操作(権限変更・退会・メッセージ本文の表示・お知らせの送信など)の直前に、
+// パスワードで再ログインしていることを求める。次の2つを、どちらも満たすこと。
+//  1. Firebaseの IDトークンの auth_time(最後にパスワードなどで認証した時刻)が window 以内であること。
+//  2. その再ログインが、まだ別の重要な操作に使われていないこと(consume が true を返すこと)。
+//
+// 2. により、1回の再ログインで通れる重要な操作は1つだけになる(続けて操作するたびに、パスワードの再入力が必要)。
+// 使用済みの記録は、管理画面のセッションごとにサーバー(DB)へ保存するので、画面側の操作では迂回できない。
 // フロントエンドは、このエラー(REAUTH_REQUIRED)を受けたらパスワードを再入力させ、IDトークンを更新して同じ操作をやり直す。
-func RecentLoginRequired(window time.Duration) gin.HandlerFunc {
+// AdminSessionRequired の後ろに置くこと(セッションのトークンを使う)。
+func RecentLoginRequired(window time.Duration, consume func(userID uint, sessionToken string, authTime int64) (bool, error)) gin.HandlerFunc {
+	deny := func(c *gin.Context) {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+			"error": "重要な操作です。パスワードを入力して、もう一度ログインしてください。",
+			"code":  CodeReauthRequired,
+		})
+	}
 	return func(c *gin.Context) {
 		token, ok := CurrentFirebaseToken(c)
-		if !ok || token.AuthTime <= 0 || time.Since(time.Unix(token.AuthTime, 0)) > window {
+		userID, hasUser := CurrentUserID(c)
+		if !ok || !hasUser || token.AuthTime <= 0 || time.Since(time.Unix(token.AuthTime, 0)) > window {
+			deny(c)
+			return
+		}
+		used, err := consume(userID, CurrentAdminSessionToken(c), token.AuthTime)
+		if err != nil {
+			log.Printf("[admin] failed to consume reauth: %v", err)
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to check re-login"})
+			return
+		}
+		if !used {
+			deny(c)
+			return
+		}
+		c.Next()
+	}
+}
+
+// CodeAdminCannotTrade は、管理者が出品・購入・いいねをしようとしたときのエラーコード。
+const CodeAdminCannotTrade = "ADMIN_CANNOT_TRADE"
+
+// ForbidAdminAccounts は、管理者権限(管理運用者・管理閲覧者)を持つユーザーの、出品・購入・いいねを禁止する。
+// 権限は、リクエストのたびにDBで確認する(画面側の表示の切り替えは信用しない)。AuthMiddleware の後ろに置く。
+func ForbidAdminAccounts(lookup func(userID uint) (string, error)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID, ok := CurrentUserID(c)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized", "code": CodeInvalidToken})
+			return
+		}
+		role, err := lookup(userID)
+		if err != nil {
+			log.Printf("[admin] failed to look up role: %v", err)
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "failed to check permission"})
+			return
+		}
+		if role != "" {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-				"error": "重要な操作です。パスワードを入力して、もう一度ログインしてください。",
-				"code":  CodeReauthRequired,
+				"error": "管理者のアカウントでは、出品・購入・いいねはできません。",
+				"code":  CodeAdminCannotTrade,
 			})
 			return
 		}

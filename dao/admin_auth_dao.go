@@ -27,6 +27,9 @@ type AdminAuthDAO interface {
 	TouchSession(id uint64, now time.Time) error
 	RevokeSession(id uint64, now time.Time) error
 	RevokeUserSessions(userID uint, now time.Time) error
+	// ConsumeReauth は、再ログインの認証時刻(authTime)を「使用済み」にする。
+	// すでにこの時刻以降のものが使われていたら false(同じ再ログインを、2つ目の操作に使わせない)。
+	ConsumeReauth(tokenHash string, userID uint, authTime int64) (bool, error)
 	// PurgeOld は、期限切れ・失効・使用済みの古いものを削除する。
 	PurgeOld(before time.Time) (int64, error)
 }
@@ -110,6 +113,13 @@ func (d *adminAuthDAO) RevokeSession(id uint64, now time.Time) error {
 
 func (d *adminAuthDAO) RevokeUserSessions(userID uint, now time.Time) error {
 	return d.db.Exec(`UPDATE admin_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, now, userID).Error
+}
+
+func (d *adminAuthDAO) ConsumeReauth(tokenHash string, userID uint, authTime int64) (bool, error) {
+	res := d.db.Exec(`UPDATE admin_sessions SET reauth_auth_time = ?
+		WHERE token_hash = ? AND user_id = ? AND revoked_at IS NULL AND reauth_auth_time < ?`,
+		authTime, tokenHash, userID, authTime)
+	return res.RowsAffected == 1, res.Error
 }
 
 func (d *adminAuthDAO) PurgeOld(before time.Time) (int64, error) {

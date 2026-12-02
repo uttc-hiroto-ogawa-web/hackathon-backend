@@ -171,13 +171,16 @@ func (u *adminUsecase) ChangeRoles(actorID uint, changes []RoleChangeInput) (str
 		if before == ch.Role {
 			continue // 変わらないものは反映しない
 		}
-		apply = append(apply, dao.RoleChange{UserID: ch.UserID, Role: ch.Role})
+		// 一般のユーザーが管理者になるとき(before が空)は、未売却の出品をすべて取り消す。
+		// 管理者は出品・購入・いいねができないため(管理運用者と管理閲覧者の入れ替えでは、取り消さない)。
+		apply = append(apply, dao.RoleChange{UserID: ch.UserID, Role: ch.Role, CancelListings: before == "" && ch.Role != ""})
 		parts = append(parts, fmt.Sprintf("user=%d %s→%s", ch.UserID, roleLabel(before), roleLabel(ch.Role)))
 	}
 	if len(apply) == 0 {
 		return "", invalid("changes", "変更された内容がありません。")
 	}
-	if err := u.adminDAO.ApplyRoleChanges(apply, actorID); err != nil {
+	cancelled, err := u.adminDAO.ApplyRoleChanges(apply, actorID)
+	if err != nil {
 		if err == dao.ErrLastOperator {
 			return "", ErrLastOperator
 		}
@@ -193,7 +196,11 @@ func (u *adminUsecase) ChangeRoles(actorID uint, changes []RoleChangeInput) (str
 			}
 		}
 	}
-	return "権限変更: " + strings.Join(parts, ", "), nil
+	summary := "権限変更: " + strings.Join(parts, ", ")
+	if cancelled > 0 {
+		summary += fmt.Sprintf(" / 出品を取り消し: %d件", cancelled)
+	}
+	return summary, nil
 }
 
 func roleLabel(role string) string {

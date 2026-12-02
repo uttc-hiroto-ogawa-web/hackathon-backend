@@ -1,6 +1,9 @@
 package audit
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // ルートの形("METHOD /api/...")ごとの、カテゴリと操作内容(日本語)。
 // 管理画面のログ一覧で、カテゴリによる絞り込みとアイコン表示、操作内容の表示に使う。
@@ -57,3 +60,8 @@ func Classify(action string) (category, summary string) {
 	}
 	return "other", action
 }
+
+// MessageRef は、メッセージの送信の監査ログに残す、メッセージのID。
+// 管理画面の操作ログで、送信の操作(IP・ブラウザ)と保存されたメッセージを1つの行にまとめるために使う。
+// 監査ログの詳細は " | " + この文字列 になる(dao/admin_activity_dao.go の結合条件と同じ形)。
+func MessageRef(id uint) string { return "message_id=" + strconv.FormatUint(uint64(id), 10) }

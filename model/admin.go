@@ -148,6 +148,9 @@ type AdminSession struct {
 	LastSeenAt time.Time `gorm:"not null"`
 	ExpiresAt  time.Time `gorm:"not null"`
 	RevokedAt  *time.Time
+	// ReauthAuthTime は、重要な操作の再ログインで、すでに使われたFirebaseの認証時刻(UNIX秒)。
+	// これより新しい再ログインでないと、次の重要な操作は通らない(1回の再ログインで、1つの操作だけ)。
+	ReauthAuthTime int64 `gorm:"not null;default:0"`
 }
 
 func (AdminSession) TableName() string { return "admin_sessions" }

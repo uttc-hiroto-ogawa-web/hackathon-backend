@@ -26,6 +26,8 @@ type AdminEntry struct {
 type RoleChange struct {
 	UserID uint
 	Role   string
+	// CancelListings は、一般のユーザーが管理者になる変更で true。そのユーザーの未売却の出品を、すべて取り消す。
+	CancelListings bool
 }
 
 // AdminDAO は管理者権限の保存。
@@ -35,7 +37,9 @@ type AdminDAO interface {
 	List() ([]AdminEntry, error)
 	// ApplyRoleChanges は権限の変更をまとめて、全部成功するか全部取り消すかで反映する。
 	// 反映後に管理運用者が0人になる場合は ErrLastOperator(何も変更しない)。
-	ApplyRoleChanges(changes []RoleChange, grantedBy uint) error
+	// 管理者になっていなかったユーザーを管理者にする変更(CancelListings=true)では、そのユーザーの未売却の出品を、
+	// 同じトランザクションで全て取り消す(削除する)。取り消した出品の数を返す。
+	ApplyRoleChanges(changes []RoleChange, grantedBy uint) (cancelled int64, err error)
 	// NotifyEmails は、異常検知の通知を送る管理者のメールアドレス(退会・停止中のアカウントは除く)。
 	NotifyEmails() ([]string, error)
 	// CountOperators は管理運用者の人数。
@@ -75,8 +79,10 @@ func (d *adminDAO) CountOperators() (int64, error) {
 	return n, err
 }
 
-func (d *adminDAO) ApplyRoleChanges(changes []RoleChange, grantedBy uint) error {
-	return d.db.Transaction(func(tx *gorm.DB) error {
+func (d *adminDAO) ApplyRoleChanges(changes []RoleChange, grantedBy uint) (int64, error) {
+	var cancelled int64
+	err := d.db.Transaction(func(tx *gorm.DB) error {
+		cancelled = 0
 		for _, ch := range changes {
 			if ch.Role == "" {
 				if err := tx.Where("user_id = ?", ch.UserID).Delete(&model.AdminRole{}).Error; err != nil {
@@ -92,6 +98,13 @@ func (d *adminDAO) ApplyRoleChanges(changes []RoleChange, grantedBy uint) error 
 			}).Create(&row).Error; err != nil {
 				return err
 			}
+			if ch.CancelListings {
+				n, err := cancelUnsoldListings(tx, ch.UserID)
+				if err != nil {
+					return err
+				}
+				cancelled += n
+			}
 		}
 		// 反映後の管理運用者の人数を、行をロックして数える(同時に別の変更が入っても0人にならないように)
 		var operators []model.AdminRole
@@ -104,6 +117,18 @@ func (d *adminDAO) ApplyRoleChanges(changes []RoleChange, grantedBy uint) error 
 		}
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return cancelled, nil
+}
+
+// cancelUnsoldListings は、ユーザーの未売却の出品を、すべて取り消す(削除する)。
+// 売却済みの商品は、購入者の購入履歴が残るよう、そのまま残す(通常の「出品の取り消し」と同じ扱い)。
+// 取り消した商品へのいいね・閲覧の記録などは、外部キー(ON DELETE CASCADE)で一緒に消える。
+func cancelUnsoldListings(tx *gorm.DB, sellerID uint) (int64, error) {
+	res := tx.Where("seller_id = ? AND status <> ?", sellerID, model.StatusSold).Delete(&model.Product{})
+	return res.RowsAffected, res.Error
 }
 
 func (d *adminDAO) NotifyEmails() ([]string, error) {
@@ -126,7 +151,15 @@ func (d *adminDAO) BootstrapOperators(emails []string) (int, error) {
 	}
 	for _, u := range users {
 		row := model.AdminRole{UserID: u.ID, Role: model.RoleOperator}
-		if err := d.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+		// 初期設定でも、権限の付与と同じ扱い(管理者は出品できないので、未売却の出品を取り消す)
+		err := d.db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+				return err
+			}
+			_, err := cancelUnsoldListings(tx, u.ID)
+			return err
+		})
+		if err != nil {
 			return 0, err
 		}
 	}

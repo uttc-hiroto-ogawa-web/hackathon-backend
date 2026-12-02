@@ -77,6 +77,27 @@ func TestRanking_RecordViewIgnoresSellerSoldAndFlagged(t *testing.T) {
 	assert.ErrorIs(t, u.RecordView(20, 999), usecase.ErrProductNotFound)
 }
 
+// 管理者(管理運用者・管理閲覧者)の閲覧は数えない。管理者になる前の閲覧の記録は、そのまま残る(消さない)。
+func TestRanking_RecordViewIgnoresAdmins(t *testing.T) {
+	pdao := newFakeProductDAO()
+	pdao.products[1] = &model.Product{ID: 1, SellerID: 10, Status: model.StatusOnSale}
+	r := &fakeRankingDAO{}
+	roles := map[uint]string{30: model.RoleOperator, 31: model.RoleViewer}
+	u := usecase.WithAdminRole(usecase.NewRankingUsecase(r, pdao), func(id uint) (string, error) { return roles[id], nil })
+
+	require.NoError(t, u.RecordView(30, 1)) // 管理運用者
+	require.NoError(t, u.RecordView(31, 1)) // 管理閲覧者
+	assert.Empty(t, r.views)
+
+	require.NoError(t, u.RecordView(20, 1)) // 一般ユーザーは数える
+	assert.Len(t, r.views, 1)
+
+	// 権限を外されたあとの閲覧は、また数える
+	delete(roles, 30)
+	require.NoError(t, u.RecordView(30, 1))
+	assert.Len(t, r.views, 2)
+}
+
 // ---- AIの1日の利用上限 ----
 
 type fakeUsageDAO struct{ used map[string]int64 }

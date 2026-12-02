@@ -73,6 +73,14 @@ func (f *fakeAuthDAO) RevokeUserSessions(userID uint, now time.Time) error {
 	}
 	return nil
 }
+func (f *fakeAuthDAO) ConsumeReauth(tokenHash string, userID uint, authTime int64) (bool, error) {
+	s := f.sessions[tokenHash]
+	if s == nil || s.UserID != userID || s.RevokedAt != nil || s.ReauthAuthTime >= authTime {
+		return false, nil
+	}
+	s.ReauthAuthTime = authTime
+	return true, nil
+}
 func (f *fakeAuthDAO) PurgeOld(time.Time) (int64, error) { return 0, nil }
 
 // issue は、コード「123456」の認証コードを発行した状態にする。
@@ -208,5 +216,35 @@ func TestNewLoginRevokesOldSession(t *testing.T) {
 	}
 	if u.CheckSession(1, second.Token) != nil {
 		t.Error("new session must be valid")
+	}
+}
+
+// 重要な操作の再ログインは、1回で1つの操作にしか使えない(同じ認証時刻の使い回し・古い時刻・別人・空のトークンは通らない)
+func TestConsumeReauth_OncePerLogin(t *testing.T) {
+	f := newFakeAuthDAO()
+	u := newTestAuth(f)
+	issue(f, 1, 10*time.Minute)
+	res, _ := u.VerifyCode(1, "123456", "")
+
+	if ok, _ := u.ConsumeReauth(1, res.Token, 1000); !ok {
+		t.Fatal("first use of a re-login must pass")
+	}
+	if ok, _ := u.ConsumeReauth(1, res.Token, 1000); ok {
+		t.Error("the same re-login must not be used twice")
+	}
+	if ok, _ := u.ConsumeReauth(1, res.Token, 999); ok {
+		t.Error("an older re-login must not pass")
+	}
+	if ok, _ := u.ConsumeReauth(1, res.Token, 1001); !ok {
+		t.Error("a newer re-login must pass")
+	}
+	if ok, _ := u.ConsumeReauth(2, res.Token, 2000); ok {
+		t.Error("another user's re-login must not pass")
+	}
+	if ok, _ := u.ConsumeReauth(1, "", 2000); ok {
+		t.Error("empty session token must not pass")
+	}
+	if ok, _ := u.ConsumeReauth(1, res.Token, 0); ok {
+		t.Error("missing auth_time must not pass")
 	}
 }

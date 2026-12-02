@@ -435,6 +435,7 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
     last_seen_at    DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     expires_at      DATETIME(6) NOT NULL,
     revoked_at      DATETIME(6) NULL,
+    reauth_auth_time BIGINT NOT NULL DEFAULT 0,
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_admin_sessions_token (token_hash),

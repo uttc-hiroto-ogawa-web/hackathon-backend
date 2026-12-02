@@ -185,7 +185,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 	adminTranslationController := controller.NewAdminTranslationController(translationService)
 	aiController := controller.NewAIController(aiUsecase, productUsecase)
 	priceController := controller.NewPriceController(priceUsecase)
-	rankingController := controller.NewRankingController(usecase.NewRankingUsecase(rankingDAO, productDAO))
+	rankingController := controller.NewRankingController(usecase.WithAdminRole(usecase.NewRankingUsecase(rankingDAO, productDAO), adminUsecase.RoleOf))
 	videoController := controller.NewVideoController(videoUsecase)
 
 	firebaseOnly := middleware.FirebaseAuthMiddleware(authClient)
@@ -248,18 +248,20 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 			authed.GET("/me/sales", activityController.ListMySales)
 			authed.POST("/me/sales/seen", activityController.MarkSalesSeen)
 
-			authed.POST("/products", middleware.UploadGuard(detector), productController.CreateProduct)
+			// 管理者(管理運用者・管理閲覧者)は、出品・購入・いいねができない(forbidAdmin。権限は毎回DBで確認する)
+			forbidAdmin := middleware.ForbidAdminAccounts(adminUsecase.RoleOf)
+			authed.POST("/products", forbidAdmin, middleware.UploadGuard(detector), productController.CreateProduct)
 			// 商品ページを開いたことの記録(アクセス数ランキング用)。出品者本人などは数えられない
 			authed.POST("/products/:id/view", rankingController.RecordView)
 			authed.PUT("/products/:id", productController.UpdateProduct)
 			authed.DELETE("/products/:id", productController.DeleteProduct)
-			authed.POST("/products/:id/like", productController.LikeProduct)
+			authed.POST("/products/:id/like", forbidAdmin, productController.LikeProduct)
 			authed.DELETE("/products/:id/like", productController.UnlikeProduct)
 			authed.GET("/likes/me", productController.ListMyLikes)
 			authed.GET("/me/products", productController.ListMyProducts)
 			authed.GET("/me/liked-products", productController.ListMyLikedProducts)
 
-			authed.POST("/products/:id/purchase", purchaseController.PurchaseProduct)
+			authed.POST("/products/:id/purchase", forbidAdmin, purchaseController.PurchaseProduct)
 			authed.GET("/purchases/me", purchaseController.ListMyPurchases)
 
 			authed.POST("/messages", messageController.SendMessage)
@@ -309,7 +311,7 @@ func NewRouter(cfg *config.Config, db *gorm.DB, authClient *firebaseauth.Client,
 			secured.GET("/translation", adminTranslationController.Get)
 
 			op := secured.Group("")
-			op.Use(middleware.OperatorRequired(), middleware.RecentLoginRequired(reauthWindow))
+			op.Use(middleware.OperatorRequired(), middleware.RecentLoginRequired(reauthWindow, adminAuthUsecase.ConsumeReauth))
 			{
 				op.PATCH("/users/:id", adminController.UpdateUser)
 				op.POST("/users/:id/messages/:mid/reveal", adminController.RevealMessage)

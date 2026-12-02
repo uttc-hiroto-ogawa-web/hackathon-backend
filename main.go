@@ -162,6 +162,8 @@ func migrateSchema(db *gorm.DB) error {
 		{&model.User{}, "DeletedByAdmin"},
 		{&model.AuditLog{}, "Category"},
 		{&model.AuditLog{}, "Summary"},
+		// 重要な操作の再ログインを1回ごとにする(Phase 16)
+		{&model.AdminSession{}, "ReauthAuthTime"},
 	}
 	for _, col := range columns {
 		if migrator.HasColumn(col.model, col.field) {
