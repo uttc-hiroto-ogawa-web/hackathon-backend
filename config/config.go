@@ -94,6 +94,8 @@ type Config struct {
 	// キーの末尾が「:fx」なら無料プラン、そうでなければ有料プランのURLを使う(DeepLAPIURLで上書きできる)。
 	DeepLAPIKey string
 	DeepLAPIURL string
+	// AdminCancelListingsOnStart がtrue(既定)のとき、起動時に、すでに管理者になっているユーザーの未売却の出品を取り消す。
+	AdminCancelListingsOnStart bool
 	// DeepLStyleRules がtrueのとき、管理画面の「カスタムルール」をDeepLのスタイルルールへ反映する(有料プランのみ)。
 	DeepLStyleRules bool
 	// 翻訳に使える文字数(DeepLへ送る分)の、1日あたりの上限。ログイン中のユーザー・未ログイン(IPごと)・サイト全体。
@@ -179,12 +181,13 @@ func Load() *Config {
 		AdminReauthWindow:    durationOr("ADMIN_REAUTH_MINUTES", 5, 1, 30, time.Minute),
 		MaintenanceDefaultOn: !strings.EqualFold(strings.TrimSpace(getEnv("MAINTENANCE_DEFAULT_ON", "true")), "false"),
 
-		DeepLAPIKey:               strings.TrimSpace(getEnv("DEEPL_API_KEY", "")),
-		DeepLAPIURL:               strings.TrimSpace(getEnv("DEEPL_API_URL", "")),
-		DeepLStyleRules:           strings.EqualFold(strings.TrimSpace(getEnv("DEEPL_STYLE_RULES", "false")), "true"),
-		TranslateUserDailyChars:   atoiOr(getEnv("TRANSLATE_USER_DAILY_CHARS", "30000"), 30000),
-		TranslateAnonDailyChars:   atoiOr(getEnv("TRANSLATE_ANON_DAILY_CHARS", "10000"), 10000),
-		TranslateGlobalDailyChars: atoiOr(getEnv("TRANSLATE_GLOBAL_DAILY_CHARS", "150000"), 150000),
+		DeepLAPIKey:                strings.TrimSpace(getEnv("DEEPL_API_KEY", "")),
+		DeepLAPIURL:                strings.TrimSpace(getEnv("DEEPL_API_URL", "")),
+		AdminCancelListingsOnStart: !strings.EqualFold(strings.TrimSpace(getEnv("ADMIN_CANCEL_LISTINGS_ON_START", "true")), "false"),
+		DeepLStyleRules:            strings.EqualFold(strings.TrimSpace(getEnv("DEEPL_STYLE_RULES", "false")), "true"),
+		TranslateUserDailyChars:    atoiOr(getEnv("TRANSLATE_USER_DAILY_CHARS", "30000"), 30000),
+		TranslateAnonDailyChars:    atoiOr(getEnv("TRANSLATE_ANON_DAILY_CHARS", "10000"), 10000),
+		TranslateGlobalDailyChars:  atoiOr(getEnv("TRANSLATE_GLOBAL_DAILY_CHARS", "150000"), 150000),
 
 		MaxConcurrentRequests: atoiOr(getEnv("MAX_CONCURRENT_REQUESTS", "200"), 200),
 

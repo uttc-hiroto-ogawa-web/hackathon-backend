@@ -63,13 +63,30 @@ const (
 // 1つの行に表示するステータスは、送信の操作(POST)の結果(監査ログに無ければ 201)と、
 // 保存されたメッセージの記録(200)の2つ。下のSQLの COALESCE(a.status, 201) と 200 がそれ。
 
+// sendAuditLookup は、メッセージ(別名 m)の送信に対応する、監査ログの行(POST /api/messages の成功)のIDを1件選ぶ。
+// 送信時に残した「メッセージID」が一致するものを優先し、無ければ(この機能より前の既存のログ)、同じ送信者の、
+// 送信の時刻にいちばん近いものを選ぶ(前後10秒以内)。既存のログのデータは、変更しない。
+const sendAuditLookup = `
+	SELECT a2.id FROM audit_logs a2
+	WHERE a2.user_id = m.sender_id AND a2.action = '` + sendActionRoute + `' AND a2.status BETWEEN 200 AND 299
+	  AND a2.created_at BETWEEN m.created_at - INTERVAL 10 SECOND AND m.created_at + INTERVAL 10 SECOND
+	ORDER BY (a2.detail = CONCAT(' | message_id=', m.id)) DESC,
+	         ABS(TIMESTAMPDIFF(MICROSECOND, a2.created_at, m.created_at)) ASC
+	LIMIT 1`
+
+// sendAuditMerged は、監査ログの行(別名 a)が、メッセージの行にまとめられる(=単独では表示しない)ことを表す条件。
+// 成功した送信の操作で、対応するメッセージが(前後10秒以内に)あるもの。メッセージが無いもの(削除済みなど)は、そのまま表示する。
+const sendAuditMerged = `a.action = '` + sendActionRoute + `' AND a.status BETWEEN 200 AND 299
+	AND EXISTS (SELECT 1 FROM messages mm WHERE mm.sender_id = a.user_id
+	            AND mm.created_at BETWEEN a.created_at - INTERVAL 10 SECOND AND a.created_at + INTERVAL 10 SECOND)`
+
 // 全ユーザーの操作ログ: 監査ログの表に、ユーザー名を結合する。メッセージの送信は、メッセージの行にまとめる。
 const globalActivitySQL = `
 	SELECT CONCAT('audit:', a.id) AS id, a.created_at AS occurred_at, a.user_id AS user_id, COALESCE(u.username, '') AS username,
 	       a.category AS category, a.summary AS summary, a.action AS action, a.status AS status,
 	       a.ip AS ip, a.user_agent AS user_agent, a.detail AS detail, a.type AS type, 0 AS extra_status
 	FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
-	WHERE NOT (a.action = '` + sendActionRoute + `' AND a.status BETWEEN 200 AND 299)
+	WHERE NOT (` + sendAuditMerged + `)
 	UNION ALL
 	SELECT CONCAT('message:', m.id), m.created_at, m.sender_id, COALESCE(su.username, ''),
 	       'message', CONCAT('ユーザーID ', m.receiver_id, ' へメッセージを送信'), '` + sendActionRoute + `',
@@ -78,8 +95,7 @@ const globalActivitySQL = `
 	       'message', 200
 	FROM messages m
 	LEFT JOIN users su ON su.id = m.sender_id
-	LEFT JOIN audit_logs a ON a.action = '` + sendActionRoute + `' AND a.user_id = m.sender_id
-	                      AND a.detail = CONCAT(' | message_id=', m.id)`
+	LEFT JOIN audit_logs a ON a.id = (` + sendAuditLookup + `)`
 
 // 1人のユーザーの利用履歴: 操作ログ + 購入 + 売却 + メッセージ(送信は上と同じ形にまとめる。受信は受信の記録)。
 // メッセージは「いつ・誰と・何文字」だけを見せ、本文は含めない(本文は、理由を記録したうえで別のAPIで見る)。
@@ -90,7 +106,7 @@ const userActivitySQL = `
 	       a.category AS category, a.summary AS summary, a.action AS action, a.status AS status,
 	       a.ip AS ip, a.user_agent AS user_agent, a.detail AS detail, a.type AS type, 0 AS extra_status
 	FROM audit_logs a WHERE a.user_id = ?
-	  AND NOT (a.action = '` + sendActionRoute + `' AND a.status BETWEEN 200 AND 299)
+	  AND NOT (` + sendAuditMerged + `)
 	UNION ALL
 	SELECT CONCAT('purchase:', pu.id), pu.purchased_at, pu.buyer_id, '',
 	       'purchase', CONCAT('商品「', p.title, '」を購入'), '', 200, '', '',
@@ -108,8 +124,7 @@ const userActivitySQL = `
 	       CONCAT('メッセージID ', m.id, ' / ', CHAR_LENGTH(m.content), '文字', IF(m.product_id IS NULL, '', CONCAT(' / 商品ID ', m.product_id))),
 	       'message', 200
 	FROM messages m
-	LEFT JOIN audit_logs a ON a.action = '` + sendActionRoute + `' AND a.user_id = m.sender_id
-	                      AND a.detail = CONCAT(' | message_id=', m.id)
+	LEFT JOIN audit_logs a ON a.id = (` + sendAuditLookup + `)
 	WHERE m.sender_id = ?
 	UNION ALL
 	SELECT CONCAT('message:', m.id), m.created_at, m.receiver_id, '',

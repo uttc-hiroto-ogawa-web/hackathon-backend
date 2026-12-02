@@ -53,6 +53,15 @@ func main() {
 		}
 	}
 
+	// 管理者(管理運用者・管理閲覧者)は出品できない。この制限の前から管理者だったアカウントの、未売却の出品を取り消す
+	if cfg.AdminCancelListingsOnStart {
+		if n, err := dao.NewAdminDAO(db).CancelListingsOfAdmins(); err != nil {
+			log.Printf("[admin] failed to cancel listings of administrators: %v", err)
+		} else if n > 0 {
+			log.Printf("[admin] cancelled %d listing(s) of administrator accounts", n)
+		}
+	}
+
 	authClient := initFirebaseAuth(cfg)
 	geminiClient := initGeminiClient(cfg)
 

@@ -46,6 +46,9 @@ type AdminDAO interface {
 	CountOperators() (int64, error)
 	// BootstrapOperators は、管理運用者が1人もいないときだけ、指定のメールアドレスのユーザーを管理運用者にする(初期設定用)。
 	BootstrapOperators(emails []string) (int, error)
+	// CancelListingsOfAdmins は、すでに管理者(管理運用者・管理閲覧者)になっているユーザー全員の、未売却の出品を取り消す。
+	// 管理者は出品できないため、この制限を設ける前から管理者だったアカウントに残っている出品の整理用(何度実行しても同じ)。
+	CancelListingsOfAdmins() (int64, error)
 }
 
 type adminDAO struct{ db *gorm.DB }
@@ -128,6 +131,11 @@ func (d *adminDAO) ApplyRoleChanges(changes []RoleChange, grantedBy uint) (int64
 // 取り消した商品へのいいね・閲覧の記録などは、外部キー(ON DELETE CASCADE)で一緒に消える。
 func cancelUnsoldListings(tx *gorm.DB, sellerID uint) (int64, error) {
 	res := tx.Where("seller_id = ? AND status <> ?", sellerID, model.StatusSold).Delete(&model.Product{})
+	return res.RowsAffected, res.Error
+}
+
+func (d *adminDAO) CancelListingsOfAdmins() (int64, error) {
+	res := d.db.Where("seller_id IN (SELECT user_id FROM admin_roles) AND status <> ?", model.StatusSold).Delete(&model.Product{})
 	return res.RowsAffected, res.Error
 }
 

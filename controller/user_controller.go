@@ -30,6 +30,8 @@ type userWithRole struct {
 	AdminRole string `json:"admin_role"`
 }
 
+// withRole は、ログイン・自分の情報・プロフィール更新・アイコン変更など、「自分自身の情報」を返す応答すべてで使う。
+// (権限が応答に無いと、画面側が管理者であることを見失い、出品・購入・いいねのボタンが出てしまう)
 func (ctl *UserController) withRole(user *model.User) userWithRole {
 	out := userWithRole{User: user}
 	if ctl.roleLookup != nil && user != nil {
@@ -183,7 +185,7 @@ func (ctl *UserController) UpdateMe(c *gin.Context) {
 		writeUsecaseError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, user)
+	c.JSON(http.StatusOK, ctl.withRole(user))
 }
 
 // UploadAvatar はプロフィール画像の登録・変更API(multipart/form-data の "image")。
@@ -206,7 +208,7 @@ func (ctl *UserController) UploadAvatar(c *gin.Context) {
 		writeUsecaseError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, user)
+	c.JSON(http.StatusOK, ctl.withRole(user))
 }
 
 // DeleteAvatar はアップロードしたプロフィール画像を削除する。
@@ -220,7 +222,7 @@ func (ctl *UserController) DeleteAvatar(c *gin.Context) {
 		writeUsecaseError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, user)
+	c.JSON(http.StatusOK, ctl.withRole(user))
 }
 
 // GetAvatar はプロフィール画像の実体を返す(<img src>から読み込まれる公開API)。
