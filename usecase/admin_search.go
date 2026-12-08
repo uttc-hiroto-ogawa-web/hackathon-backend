@@ -22,7 +22,7 @@ type RawActivitySearch struct {
 	Keyword  string // keyword: 空白区切りで複数(すべてを含む)
 	Exclude  string // exclude: 空白区切りで複数
 	Category string // category: カンマ区切りで複数
-	Username string // username: 操作したユーザー名(全ユーザーのログのみ)
+	Username string // username: 操作したユーザー名(完全一致。全ユーザーのログのみ)
 	From     string // from: YYYY-MM-DDTHH:MM(日本時間)
 	To       string // to: YYYY-MM-DDTHH:MM(日本時間。その分を含む)
 	Sort     string // sort: time | category | user
@@ -36,7 +36,7 @@ type RawAdminUserSearch struct {
 	Status  string // status: active,suspended,withdrawn のカンマ区切り
 	From    string // from: 登録日 YYYY-MM-DD(日本時間)
 	To      string // to: 登録日 YYYY-MM-DD(その日を含む)
-	Sort    string // sort: created_at | username | last_login_at
+	Sort    string // sort: created_at | last_login_at
 	Order   string // order: asc | desc
 }
 
@@ -171,7 +171,7 @@ func ParseAdminUserSearch(raw RawAdminUserSearch) (dao.AdminUserSearch, error) {
 	}
 	switch strings.TrimSpace(raw.Sort) {
 	case "", "created_at":
-	case "username", "last_login_at":
+	case "last_login_at":
 		s.Sort = strings.TrimSpace(raw.Sort)
 	default:
 		return s, invalid("sort", "並べ替えの項目が不正です。")

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hackathon-backend/model"
+	"hackathon-backend/secure"
 	"hackathon-backend/util"
 
 	"gorm.io/gorm"
@@ -19,7 +20,7 @@ type ActivitySearch struct {
 	Keywords   []string // すべての語を含むものだけ(語ごとに、いずれかの項目に含まれていればよい)
 	Exclude    []string // いずれかの語が含まれていたら除外
 	Categories []string // 空ならすべて
-	Username   string   // 操作したユーザー名(部分一致)。全ユーザーの操作ログでのみ使う
+	Username   string   // 操作したユーザー名(完全一致。暗号化して保存しているため部分一致はできない)。全ユーザーの操作ログでのみ使う
 	From, To   *time.Time
 	Sort       string // time | category | user
 	Order      string // asc | desc
@@ -27,18 +28,18 @@ type ActivitySearch struct {
 
 // ActivityRow はログの1行。
 type ActivityRow struct {
-	ID        string    `json:"id"` // 例: "audit:123" "purchase:5" "message:9"
-	At        time.Time `gorm:"column:occurred_at" json:"at"`
-	UserID    *uint     `json:"user_id"`
-	Username  string    `json:"username"`
-	Category  string    `json:"category"`
-	Summary   string    `json:"summary"`
-	Action    string    `json:"action"`
-	Status    int       `json:"status"`
-	IP        string    `json:"ip"`
-	UserAgent string    `json:"user_agent"`
-	Detail    string    `json:"detail"`
-	Type      string    `json:"type"` // http | admin | anomaly | quota | purchase | sale | message
+	ID        string      `json:"id"` // 例: "audit:123" "purchase:5" "message:9"
+	At        time.Time   `gorm:"column:occurred_at" json:"at"`
+	UserID    *uint       `json:"user_id"`
+	Username  secure.Text `json:"username"`
+	Category  string      `json:"category"`
+	Summary   string      `json:"summary"`
+	Action    string      `json:"action"`
+	Status    int         `json:"status"`
+	IP        string      `json:"ip"`
+	UserAgent string      `json:"user_agent"`
+	Detail    string      `json:"detail"`
+	Type      string      `json:"type"` // http | admin | anomaly | quota | purchase | sale | message
 	// ExtraStatus は、1つの行に2つのステータスを見せるときの、2つ目(メッセージの送信: 保存されたメッセージの記録の200)。0なら無し。
 	ExtraStatus int `json:"extra_status"`
 }
@@ -136,11 +137,12 @@ const userActivitySQL = `
 var activitySortColumns = map[string]string{
 	"time":     "t.occurred_at",
 	"category": "t.category",
-	"user":     "t.username",
+	"user":     "t.user_id", // ユーザー名は暗号化して保存しているので、ユーザーIDで並べる
 }
 
 // activityFields はキーワードを探す項目(IPも探せるようにしている。メッセージ本文は含まない)。
-var activityFields = []string{"t.summary", "t.action", "t.detail", "t.ip", "t.username"}
+// (ユーザー名は暗号化して保存しているため、キーワード検索の対象にはならない。ユーザー名は専用の欄で完全一致で探す)
+var activityFields = []string{"t.summary", "t.action", "t.detail", "t.ip"}
 
 // likePatterns は、キーワードに一致させるLIKEのパターン。
 // 商品名などは保存時にHTMLエスケープされているため、入力そのままの形と、エスケープ後の形の両方で探す。
@@ -192,8 +194,13 @@ func (d *adminActivityDAO) Search(s ActivitySearch, page, limit int) ([]Activity
 		args = append(args, s.Categories)
 	}
 	if s.UserID == nil && s.Username != "" {
-		where = append(where, "t.username LIKE ?")
-		args = append(args, "%"+util.EscapeLike(s.Username)+"%")
+		h, err := secure.BlindIndex(secure.PurposeUsername, s.Username)
+		if err != nil {
+			return nil, 0, err
+		}
+		// 暗号化されたユーザー名は直接比べられないので、ハッシュ列で完全一致するユーザーのIDで絞り込む
+		where = append(where, "t.user_id IN (SELECT id FROM users WHERE username_hash = ?)")
+		args = append(args, h)
 	}
 	if s.From != nil {
 		where = append(where, "t.occurred_at >= ?")

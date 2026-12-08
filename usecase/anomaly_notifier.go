@@ -9,6 +9,7 @@ import (
 
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
+	"hackathon-backend/secure"
 )
 
 const (
@@ -95,7 +96,7 @@ func (n *AnomalyNotifier) flush() {
 
 	rows := make([]model.EmailOutbox, 0, len(emails))
 	for _, to := range emails {
-		rows = append(rows, model.EmailOutbox{ToEmail: to, Subject: "【フリマアプリ】異常を検知しました", Body: b.String(), Kind: "anomaly"})
+		rows = append(rows, model.EmailOutbox{ToEmail: secure.Text(to), Subject: "【フリマアプリ】異常を検知しました", Body: b.String(), Kind: "anomaly"})
 	}
 	if err := n.outbox.Enqueue(rows); err != nil {
 		log.Printf("[anomaly] failed to queue emails: %v", err)

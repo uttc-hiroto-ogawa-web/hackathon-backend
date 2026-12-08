@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"hackathon-backend/model"
+	"hackathon-backend/secure"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -15,11 +16,11 @@ var ErrLastOperator = errors.New("dao: at least one operator is required")
 
 // AdminEntry は管理者の一覧の1行。
 type AdminEntry struct {
-	UserID    uint      `json:"user_id"`
-	Username  string    `json:"username"`
-	Email     string    `json:"email"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
+	UserID    uint        `json:"user_id"`
+	Username  secure.Text `json:"username"`
+	Email     secure.Text `json:"email"`
+	Role      string      `json:"role"`
+	CreatedAt time.Time   `json:"created_at"`
 }
 
 // RoleChange は権限の変更。Role が空なら権限の剥奪(一般ユーザーに戻す)。
@@ -140,12 +141,28 @@ func (d *adminDAO) CancelListingsOfAdmins() (int64, error) {
 }
 
 func (d *adminDAO) NotifyEmails() ([]string, error) {
-	var emails []string
-	err := d.db.Raw(`
-		SELECT DISTINCT u.email
+	// メールアドレスは暗号化して保存しているので、1行ずつ復号して受け取る(暗号文は毎回違うので DISTINCT は使えない)
+	rows, err := d.db.Raw(`
+		SELECT u.email
 		FROM admin_roles r JOIN users u ON u.id = r.user_id
-		WHERE u.deleted_at IS NULL AND u.status = ? AND u.email <> ''`, model.UserStatusActive).Scan(&emails).Error
-	return emails, err
+		WHERE u.deleted_at IS NULL AND u.status = ? AND u.email <> ''`, model.UserStatusActive).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	var emails []string
+	for rows.Next() {
+		var e secure.Text
+		if err := rows.Scan(&e); err != nil {
+			return nil, err
+		}
+		if s := string(e); s != "" && !seen[s] {
+			seen[s] = true
+			emails = append(emails, s)
+		}
+	}
+	return emails, rows.Err()
 }
 
 func (d *adminDAO) BootstrapOperators(emails []string) (int, error) {
@@ -153,8 +170,21 @@ func (d *adminDAO) BootstrapOperators(emails []string) (int, error) {
 	if err != nil || n > 0 || len(emails) == 0 {
 		return 0, err
 	}
+	hashes := make([]string, 0, len(emails))
+	for _, e := range emails {
+		h, err := secure.BlindIndex(secure.PurposeEmail, e)
+		if err != nil {
+			return 0, err
+		}
+		if h != "" {
+			hashes = append(hashes, h)
+		}
+	}
+	if len(hashes) == 0 {
+		return 0, nil
+	}
 	var users []model.User
-	if err := d.db.Where("email IN ? AND deleted_at IS NULL", emails).Find(&users).Error; err != nil {
+	if err := d.db.Where("email_hash IN ? AND deleted_at IS NULL", hashes).Find(&users).Error; err != nil {
 		return 0, err
 	}
 	for _, u := range users {

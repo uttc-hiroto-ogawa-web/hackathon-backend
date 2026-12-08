@@ -2,11 +2,12 @@ package dao
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
 	"hackathon-backend/model"
-	"hackathon-backend/util"
+	"hackathon-backend/secure"
 
 	"gorm.io/gorm"
 )
@@ -20,25 +21,27 @@ const (
 
 // AdminUserSearch は管理画面のユーザー検索の条件(入力の検証は usecase で済んだもの)。
 type AdminUserSearch struct {
-	Keywords []string // どれかの項目(ユーザー名・メール・名前)に含まれる語(すべての語を含むものだけ)
-	Exclude  []string // 含まれていたら除外する語
+	// 個人情報は暗号化して保存しているため、キーワードは「ユーザー名またはメールアドレスの完全一致」
+	// (または数字ならユーザーID)で探す(部分一致はできない)。
+	Keywords []string // すべての語に当てはまるユーザーだけ
+	Exclude  []string // 当てはまったら除外する語
 	Statuses []string // active / suspended / withdrawn(空ならすべて)
 	From, To *time.Time
-	Sort     string // created_at | username | last_login_at
+	Sort     string // created_at | last_login_at
 	Order    string // asc | desc
 }
 
 // AdminUserRow はユーザー一覧の1行。
 type AdminUserRow struct {
-	ID           uint       `json:"id"`
-	Username     string     `json:"username"`
-	Email        string     `json:"email"`
-	Name         string     `json:"name"`
-	Status       string     `json:"status"`
-	Role         string     `json:"role"`
-	CreatedAt    time.Time  `json:"created_at"`
-	LastLoginAt  *time.Time `json:"last_login_at"`
-	LastActiveAt *time.Time `json:"last_active_at"`
+	ID           uint        `json:"id"`
+	Username     secure.Text `json:"username"`
+	Email        secure.Text `json:"email"`
+	Name         secure.Text `json:"name"`
+	Status       string      `json:"status"`
+	Role         string      `json:"role"`
+	CreatedAt    time.Time   `json:"created_at"`
+	LastLoginAt  *time.Time  `json:"last_login_at"`
+	LastActiveAt *time.Time  `json:"last_active_at"`
 }
 
 // AdminUserStats はユーザーの利用状況の集計。
@@ -55,7 +58,7 @@ type AdminUserStats struct {
 // UserEmail は一斉配信の宛先。
 type UserEmail struct {
 	ID    uint
-	Email string
+	Email secure.Text
 }
 
 type AdminUserDAO interface {
@@ -79,34 +82,47 @@ func NewAdminUserDAO(db *gorm.DB) AdminUserDAO { return &adminUserDAO{db: db} }
 
 const userStatusExpr = `CASE WHEN u.deleted_at IS NOT NULL THEN 'withdrawn' WHEN u.status = 'suspended' THEN 'suspended' ELSE 'active' END`
 
+// ユーザー名は暗号化して保存しているため、ユーザー名での並べ替えはできない。
 var userSortColumns = map[string]string{
 	"created_at":    "u.created_at",
-	"username":      "u.username",
 	"last_login_at": "u.last_login_at",
 }
 
 func (d *adminUserDAO) Search(s AdminUserSearch, page, limit int) ([]AdminUserRow, int64, error) {
 	where := []string{"1=1"}
 	args := []interface{}{}
-	fields := []string{"u.username", "u.email", "u.name"}
 
-	orOverFields := func(term string) (string, []interface{}) {
-		pattern := "%" + util.EscapeLike(term) + "%"
-		parts := make([]string, 0, len(fields))
-		a := make([]interface{}, 0, len(fields))
-		for _, f := range fields {
-			parts = append(parts, f+" LIKE ?")
-			a = append(a, pattern)
+	// 語ごとの条件。ユーザー名・メールアドレスは鍵つきハッシュ(完全一致)、数字ならユーザーIDでも探す。
+	matchTerm := func(term string) (string, []interface{}, error) {
+		eh, err := secure.BlindIndex(secure.PurposeEmail, term)
+		if err != nil {
+			return "", nil, err
 		}
-		return "(" + strings.Join(parts, " OR ") + ")", a
+		uh, err := secure.BlindIndex(secure.PurposeUsername, term)
+		if err != nil {
+			return "", nil, err
+		}
+		parts := []string{"u.email_hash = ?", "u.username_hash = ?"}
+		a := []interface{}{eh, uh}
+		if id, convErr := strconv.ParseUint(strings.TrimSpace(term), 10, 63); convErr == nil {
+			parts = append(parts, "u.id = ?")
+			a = append(a, id)
+		}
+		return "(" + strings.Join(parts, " OR ") + ")", a, nil
 	}
 	for _, t := range s.Keywords {
-		c, a := orOverFields(t)
+		c, a, err := matchTerm(t)
+		if err != nil {
+			return nil, 0, err
+		}
 		where = append(where, c)
 		args = append(args, a...)
 	}
 	for _, t := range s.Exclude {
-		c, a := orOverFields(t)
+		c, a, err := matchTerm(t)
+		if err != nil {
+			return nil, 0, err
+		}
 		where = append(where, "NOT "+c)
 		args = append(args, a...)
 	}
@@ -159,8 +175,15 @@ func (d *adminUserDAO) Find(id uint) (*model.User, error) {
 }
 
 func (d *adminUserDAO) FindByUsername(username string) (*model.User, error) {
+	h, err := secure.BlindIndex(secure.PurposeUsername, username)
+	if err != nil {
+		return nil, err
+	}
+	if h == "" {
+		return nil, nil
+	}
 	var u model.User
-	err := d.db.Where("username = ? AND deleted_at IS NULL", username).Order("id ASC").First(&u).Error
+	err = d.db.Where("username_hash = ? AND deleted_at IS NULL", h).Order("id ASC").First(&u).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}

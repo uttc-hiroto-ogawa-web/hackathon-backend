@@ -7,6 +7,7 @@ import (
 
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
+	"hackathon-backend/secure"
 	"hackathon-backend/util"
 )
 
@@ -138,13 +139,14 @@ func (u *userUsecase) Register(in RegisterInput) (*model.User, error) {
 
 	user := &model.User{
 		FirebaseUID: in.FirebaseUID,
-		Email:       email,
-		Username:    username,
-		Name:        name,
-		Furigana:    furigana,
-		Age:         in.Age,
-		Address:     address,
-		AvatarURL:   avatarURL,
+		// 個人情報は、DBへ保存するときに自動で暗号化される(secure.Text / secure.Int)
+		Email:     secure.Text(email),
+		Username:  secure.Text(username),
+		Name:      secure.Text(name),
+		Furigana:  secure.Text(furigana),
+		Age:       secure.Int(in.Age),
+		Address:   secure.Text(address),
+		AvatarURL: avatarURL,
 	}
 	if err := u.userDAO.Create(user); err != nil {
 		// 同じユーザーによる同時リクエストで、firebase_uidの一意制約に当たった場合
@@ -231,34 +233,34 @@ func (u *userUsecase) UpdateProfile(userID uint, in UpdateProfileInput) (*model.
 		if !util.IsValidUsername(username) {
 			return nil, invalid("username", "ユーザー名は半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜10文字で入力してください。")
 		}
-		user.Username = username
+		user.Username = secure.Text(username)
 	}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		if !util.IsValidName(name) {
 			return nil, invalid("name", "名前は50文字以内で入力してください(< > & \" ' ` \\ と、見えない文字・制御文字は使用できません)。")
 		}
-		user.Name = name
+		user.Name = secure.Text(name)
 	}
 	if in.Furigana != nil {
 		furigana := strings.TrimSpace(*in.Furigana)
 		if !util.IsValidFurigana(furigana) {
 			return nil, invalid("furigana", "フリガナは全角カタカナ(姓名の間の空白可)で50文字以内で入力してください。")
 		}
-		user.Furigana = furigana
+		user.Furigana = secure.Text(furigana)
 	}
 	if in.Age != nil {
 		if !util.IsValidAge(*in.Age) {
 			return nil, invalid("age", "年齢は10〜150の数値で入力してください。")
 		}
-		user.Age = *in.Age
+		user.Age = secure.Int(*in.Age)
 	}
 	if in.Address != nil {
 		address := strings.TrimSpace(*in.Address)
 		if !util.IsValidAddress(address) {
 			return nil, invalid("address", "住所は半角英数字・ひらがな・カタカナ・漢字と + - * @ のみ、1〜50文字で入力してください。")
 		}
-		user.Address = address
+		user.Address = secure.Text(address)
 	}
 	if err := u.userDAO.Update(user); err != nil {
 		return nil, err

@@ -38,6 +38,10 @@ func NewUserDAO(db *gorm.DB) UserDAO {
 }
 
 func (d *userDAO) Create(user *model.User) error {
+	// 検索用のハッシュ列(email_hash / username_hash)を、保存する値から作る
+	if err := user.SyncBlindIndexes(); err != nil {
+		return err
+	}
 	return d.db.Create(user).Error
 }
 
@@ -62,6 +66,9 @@ func (d *userDAO) FindByID(id uint) (*model.User, error) {
 }
 
 func (d *userDAO) Update(user *model.User) error {
+	if err := user.SyncBlindIndexes(); err != nil {
+		return err
+	}
 	return d.db.Save(user).Error
 }
 

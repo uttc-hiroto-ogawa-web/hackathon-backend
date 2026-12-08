@@ -108,6 +108,12 @@ type Config struct {
 
 	// SessionInactivityTimeout を超えて操作が無いセッションは401(SESSION_TIMEOUT)で拒否する。
 	SessionInactivityTimeout time.Duration
+
+	// DataEncryptionKey / DataHashKey は、DBの個人情報を暗号化・ハッシュ化する鍵(base64)。
+	// 値は .env(ローカル)か Secret Manager(Cloud Run)にだけ置き、ソースコード・init.sql・cloudbuild.yaml には書かない。
+	// 紛失するとデータを復元できず、変更すると既存のデータを読めなくなる。必ずバックアップすること。
+	DataEncryptionKey string
+	DataHashKey       string
 }
 
 // Load は .env を読み込み Config を構築する。
@@ -192,6 +198,9 @@ func Load() *Config {
 		MaxConcurrentRequests: atoiOr(getEnv("MAX_CONCURRENT_REQUESTS", "200"), 200),
 
 		SessionInactivityTimeout: time.Duration(timeoutMinutes) * time.Minute,
+
+		DataEncryptionKey: strings.TrimSpace(os.Getenv("DATA_ENCRYPTION_KEY")),
+		DataHashKey:       strings.TrimSpace(os.Getenv("DATA_HASH_KEY")),
 	}
 
 	return cfg

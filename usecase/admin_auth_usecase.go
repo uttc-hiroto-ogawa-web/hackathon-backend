@@ -204,7 +204,7 @@ func (u *adminAuthUsecase) SendCode(ctx context.Context, userID uint, ip string)
 		return nil, err
 	}
 	return &SendCodeResult{
-		MaskedEmail: maskEmail(user.Email), ExpiresInSec: int(u.cfg.CodeTTL / time.Second),
+		MaskedEmail: maskEmail(string(user.Email)), ExpiresInSec: int(u.cfg.CodeTTL / time.Second),
 		CooldownInSec: int(u.cfg.ResendCooldown / time.Second),
 	}, nil
 }
@@ -305,7 +305,7 @@ func (u *adminAuthUsecase) Status(userID uint, token string) (*AdminSessionStatu
 	}
 	st := &AdminSessionStatus{}
 	if user != nil {
-		st.MaskedEmail = maskEmail(user.Email)
+		st.MaskedEmail = maskEmail(string(user.Email))
 	}
 	s, err := u.validSession(userID, token, time.Now())
 	if err != nil {

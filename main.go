@@ -16,6 +16,7 @@ import (
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
 	"hackathon-backend/router"
+	"hackathon-backend/secure"
 
 	firebase "firebase.google.com/go/v4"
 	firebaseauth "firebase.google.com/go/v4/auth"
@@ -33,6 +34,11 @@ var dbNameRe = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 func main() {
 	cfg := config.Load()
 
+	// 個人情報の暗号化鍵。無い・不正なときは、平文で保存してしまわないよう起動しない。
+	if err := secure.Init(cfg.DataEncryptionKey, cfg.DataHashKey); err != nil {
+		log.Fatalf("invalid data protection keys (DATA_ENCRYPTION_KEY / DATA_HASH_KEY): %v", err)
+	}
+
 	// 1) DB(スキーマ)が無ければ作成 → 2) 接続 → 3) テーブル作成 → 4) 既存テーブルへの列追加
 	ensureDatabase(cfg)
 	db := connectDatabase(cfg)
@@ -41,6 +47,10 @@ func main() {
 	}
 	if err := migrateSchema(db); err != nil {
 		log.Fatalf("failed to migrate schema: %v", err)
+	}
+	// 既存の個人情報(氏名・住所・メール・ユーザー名・年齢・配送先)を暗号化したものに置き換える(移行済みなら何もしない)
+	if err := dao.MigratePersonalData(db); err != nil {
+		log.Fatalf("failed to protect personal data: %v", err)
 	}
 
 	// 管理運用者が1人もいないときだけ、指定のメールアドレスのユーザーを管理運用者にする(初期設定用)
@@ -163,6 +173,9 @@ func migrateSchema(db *gorm.DB) error {
 		{&model.User{}, "Furigana"},
 		{&model.User{}, "Age"},
 		{&model.User{}, "Address"},
+		// 個人情報の暗号化(検索用のハッシュ列)
+		{&model.User{}, "EmailHash"},
+		{&model.User{}, "UsernameHash"},
 		{&model.User{}, "SalesSeenAt"},
 		{&model.User{}, "DeletedAt"},
 		{&model.Product{}, "HasVideo"},
@@ -189,7 +202,7 @@ func migrateSchema(db *gorm.DB) error {
 	return relaxUserEmailUniqueness(db)
 }
 
-// relaxUserEmailUniqueness は、旧バージョンで作られた users.email のUNIQUE制約を外し、通常のインデックスにする。
+// relaxUserEmailUniqueness は、旧バージョンで作られた users.email のUNIQUE制約を外す。
 //
 // 「既にアカウントがあるか」はFirebaseユーザー(firebase_uid)のプロフィール登録有無で判断する方針のため、
 // メールアドレスのUNIQUE制約があると、過去のテストデータや作り直したFirebaseアカウントの古い行が残っている
@@ -218,21 +231,8 @@ func relaxUserEmailUniqueness(db *gorm.DB) error {
 		log.Printf("[db] dropped unique index users.%s (email is no longer unique)", name)
 	}
 
-	var remaining int64
-	err = db.Raw(`
-		SELECT COUNT(DISTINCT INDEX_NAME)
-		FROM information_schema.STATISTICS
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'email'`).
-		Scan(&remaining).Error
-	if err != nil {
-		return fmt.Errorf("inspect users email indexes: %w", err)
-	}
-	if remaining == 0 {
-		if err := db.Exec("CREATE INDEX idx_users_email ON users (email)").Error; err != nil {
-			return fmt.Errorf("create index idx_users_email: %w", err)
-		}
-		log.Printf("[db] created index users.idx_users_email")
-	}
+	// 個人情報の暗号化後は、email列に通常のインデックスは作らない(暗号文は毎回変わるので検索に使えない)。
+	// 完全一致の検索は email_hash 列のインデックス(dao.MigratePersonalData が作る)を使う。
 	return nil
 }
 

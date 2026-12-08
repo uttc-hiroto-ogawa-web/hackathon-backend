@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"hackathon-backend/secure"
+)
 
 // User はFirebase Authenticationで認証されたユーザーのアプリ内プロフィール情報。
 // パスワード等の認証情報自体はFirebase側が保持するため、ここでは持たない。
@@ -8,18 +12,24 @@ import "time"
 // 注意: このstructをそのままJSONにするのは「本人向け」(/api/users/me)のみ。
 // 他ユーザーに見せる場合は PublicUser を使い、メール・住所・年齢を漏らさないこと。
 type User struct {
-	ID          uint       `gorm:"primaryKey" json:"id"`
-	FirebaseUID string     `gorm:"uniqueIndex;size:128;not null" json:"-"`
-	Email       string     `gorm:"index;size:255;not null" json:"email"`
-	Username    string     `gorm:"size:10;not null;default:''" json:"username"`
-	Name        string     `gorm:"size:100;not null;default:''" json:"name"`
-	Furigana    string     `gorm:"size:100;not null;default:''" json:"furigana"`
-	Age         int        `gorm:"not null;default:0" json:"age"`
-	Address     string     `gorm:"size:255;not null;default:''" json:"address"`
-	AvatarURL   string     `gorm:"size:512" json:"avatar_url"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	LastLoginAt *time.Time `json:"last_login_at"`
+	ID          uint   `gorm:"primaryKey" json:"id"`
+	FirebaseUID string `gorm:"uniqueIndex;size:128;not null" json:"-"`
+	// ---- 個人情報(DBには暗号化して保存。secure.Text / secure.Int が書込み時に暗号化、読出し時に復号する) ----
+	// 暗号文は平文より長いので、列の長さは余裕をもたせる。
+	Email    secure.Text `gorm:"type:varchar(512);not null" json:"email"`
+	Username secure.Text `gorm:"type:varchar(512);not null" json:"username"`
+	Name     secure.Text `gorm:"type:varchar(512);not null" json:"name"`
+	Furigana secure.Text `gorm:"type:varchar(512);not null" json:"furigana"`
+	Age      secure.Int  `gorm:"type:varchar(255);not null" json:"age"`
+	Address  secure.Text `gorm:"type:varchar(512);not null" json:"address"`
+	// EmailHash / UsernameHash は完全一致検索用の鍵つきハッシュ(HMAC-SHA256)。値そのものは入っていない。
+	// Create/Update のときに SyncBlindIndexes で更新する(DAOが呼ぶ)。
+	EmailHash    string     `gorm:"type:char(64);not null;default:'';index:idx_users_email_hash" json:"-"`
+	UsernameHash string     `gorm:"type:char(64);not null;default:'';index:idx_users_username_hash" json:"-"`
+	AvatarURL    string     `gorm:"size:512" json:"avatar_url"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	LastLoginAt  *time.Time `json:"last_login_at"`
 	// LastActiveAt は自動ログアウト(非アクティブ検知)判定に使う。
 	LastActiveAt *time.Time `json:"last_active_at"`
 	// SalesSeenAt は、出品者がマイページの「売れた商品」を最後に確認した時刻。
@@ -50,6 +60,20 @@ func (u User) IsDeleted() bool { return u.DeletedAt != nil }
 
 func (User) TableName() string { return "users" }
 
+// SyncBlindIndexes は、メールアドレスとユーザー名から検索用ハッシュ列を作り直す。保存の前に必ず呼ぶ。
+func (u *User) SyncBlindIndexes() error {
+	eh, err := secure.BlindIndex(secure.PurposeEmail, string(u.Email))
+	if err != nil {
+		return err
+	}
+	uh, err := secure.BlindIndex(secure.PurposeUsername, string(u.Username))
+	if err != nil {
+		return err
+	}
+	u.EmailHash, u.UsernameHash = eh, uh
+	return nil
+}
+
 // PublicUser は他ユーザーに公開してよい最小限の情報。
 type PublicUser struct {
 	ID        uint   `json:"id"`
@@ -62,9 +86,9 @@ type PublicUser struct {
 // ToPublic は公開用のビューに変換する。
 func (u User) ToPublic() PublicUser {
 	if u.IsDeleted() {
-		return PublicUser{ID: u.ID, Username: u.Username, IsDeleted: true}
+		return PublicUser{ID: u.ID, Username: string(u.Username), IsDeleted: true}
 	}
-	return PublicUser{ID: u.ID, Username: u.Username, AvatarURL: u.AvatarURL}
+	return PublicUser{ID: u.ID, Username: string(u.Username), AvatarURL: u.AvatarURL}
 }
 
 // UserAvatar はユーザーがアップロードしたプロフィール画像の実体(DBのMEDIUMBLOBに保存)。

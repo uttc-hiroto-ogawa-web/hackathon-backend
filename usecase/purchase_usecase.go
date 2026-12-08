@@ -7,6 +7,7 @@ import (
 
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
+	"hackathon-backend/secure"
 	"hackathon-backend/util"
 
 	"gorm.io/gorm"
@@ -70,7 +71,7 @@ func (u *purchaseUsecase) PurchaseProduct(buyerID, productID uint, shippingAddre
 			ProductID:       product.ID,
 			BuyerID:         buyerID,
 			Status:          model.PurchaseCompleted,
-			ShippingAddress: shippingAddress,
+			ShippingAddress: secure.Text(shippingAddress), // 配送先住所は暗号化して保存される
 			PurchasedAt:     time.Now(),
 		}
 		if err := tx.Omit("Product", "Buyer").Create(newPurchase).Error; err != nil {

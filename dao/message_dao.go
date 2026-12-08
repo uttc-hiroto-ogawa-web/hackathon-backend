@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"hackathon-backend/model"
+	"hackathon-backend/secure"
 
 	"gorm.io/gorm"
 )
@@ -20,10 +21,10 @@ type MessageDAO interface {
 
 // ConversationSummary はDM一覧画面用の要約情報。
 type ConversationSummary struct {
-	PartnerID     uint      `json:"partner_id"`
-	PartnerName   string    `json:"partner_name"`
-	LastMessage   string    `json:"last_message"`
-	LastMessageAt time.Time `json:"last_message_at"`
+	PartnerID     uint        `json:"partner_id"`
+	PartnerName   secure.Text `json:"partner_name"`
+	LastMessage   string      `json:"last_message"`
+	LastMessageAt time.Time   `json:"last_message_at"`
 	// ProductID/ProductTitle は最新メッセージが紐づく商品(商品への問い合わせの場合)。
 	// PartnerAvatarURL は相手のプロフィール画像(退会済みの相手は空)。PartnerDeleted は相手が退会済みか。
 	PartnerAvatarURL string  `json:"partner_avatar_url"`

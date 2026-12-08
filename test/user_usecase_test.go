@@ -96,8 +96,8 @@ func TestRegister_Success_WithJapaneseUsernameAndAddress(t *testing.T) {
 	uc := usecase.NewUserUsecase(&fakeUserDAO{})
 	user, err := uc.Register(validRegisterInput("uid-1", "taro@example.com"))
 	require.NoError(t, err)
-	assert.Equal(t, "山田たろう1", user.Username)
-	assert.Equal(t, "東京都渋谷区道玄坂1-2-3", user.Address)
+	assert.Equal(t, "山田たろう1", user.Username.String())
+	assert.Equal(t, "東京都渋谷区道玄坂1-2-3", user.Address.String())
 }
 
 // 同じメールアドレスの古い行(過去のテストデータ等)が残っていても、別のFirebaseユーザーは登録できる。
@@ -164,7 +164,7 @@ func TestRegister_GoogleWithPassword_Success(t *testing.T) {
 
 	user, err := uc.Register(in)
 	require.NoError(t, err)
-	assert.Equal(t, "taro_yamada@gmail.com", user.Email)
+	assert.Equal(t, "taro_yamada@gmail.com", user.Email.String())
 }
 
 // 今回の不具合の回帰テスト: Googleが紐づくアカウントは、パスワードでサインインしている(Provider=password)
@@ -222,8 +222,8 @@ func TestUpdateProfile_UsernameAddressAge(t *testing.T) {
 	username, address, age := "花子", "東京都千代田区1-1", 30
 	updated, err := uc.UpdateProfile(user.ID, usecase.UpdateProfileInput{Username: &username, Address: &address, Age: &age})
 	require.NoError(t, err)
-	assert.Equal(t, "花子", updated.Username)
-	assert.Equal(t, 30, updated.Age)
+	assert.Equal(t, "花子", updated.Username.String())
+	assert.Equal(t, 30, int(updated.Age))
 
 	bad := "<script>"
 	_, err = uc.UpdateProfile(user.ID, usecase.UpdateProfileInput{Username: &bad})

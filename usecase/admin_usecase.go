@@ -249,8 +249,8 @@ func (u *adminUsecase) GetUser(id uint) (*AdminUserDetail, error) {
 		return nil, err
 	}
 	return &AdminUserDetail{
-		ID: user.ID, Username: user.Username, Email: user.Email, Name: user.Name, Furigana: user.Furigana,
-		Age: user.Age, Address: user.Address, AvatarURL: user.AvatarURL, Status: userStatusOf(user), Role: role,
+		ID: user.ID, Username: string(user.Username), Email: string(user.Email), Name: string(user.Name), Furigana: string(user.Furigana),
+		Age: int(user.Age), Address: string(user.Address), AvatarURL: user.AvatarURL, Status: userStatusOf(user), Role: role,
 		CreatedAt: user.CreatedAt, LastLoginAt: user.LastLoginAt, LastActiveAt: user.LastActiveAt, Stats: *stats,
 	}, nil
 }
@@ -336,7 +336,7 @@ func (u *adminUsecase) ApplyUserChange(ctx context.Context, actorID, targetID ui
 
 	result := &UserChangeResult{Status: desired}
 	if in.SendPasswordReset {
-		link, err := u.identity.PasswordResetLink(ctx, target.Email)
+		link, err := u.identity.PasswordResetLink(ctx, string(target.Email))
 		if err != nil {
 			return nil, err
 		}

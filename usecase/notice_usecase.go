@@ -9,6 +9,7 @@ import (
 
 	"hackathon-backend/dao"
 	"hackathon-backend/model"
+	"hackathon-backend/secure"
 	"hackathon-backend/util"
 )
 
@@ -158,7 +159,7 @@ func (u *noticeUsecase) Send(actorID uint, in SendNoticeInput) (*SendNoticeResul
 			return nil, invalid("user_id", "宛先のユーザーは退会済みです。")
 		}
 		notice.TargetUserID = &target.ID
-		singleEmail = target.Email
+		singleEmail = string(target.Email)
 	}
 	if err := u.noticeDAO.Create(notice); err != nil {
 		return nil, err
@@ -169,7 +170,7 @@ func (u *noticeUsecase) Send(actorID uint, in SendNoticeInput) (*SendNoticeResul
 		subject := "【" + u.siteName + "】" + html.UnescapeString(notice.Title)
 		text := u.emailBody(body)
 		if in.Target == model.NoticeTargetUser {
-			if err := u.outbox.Enqueue([]model.EmailOutbox{{ToEmail: singleEmail, Subject: subject, Body: text, Kind: "notice"}}); err != nil {
+			if err := u.outbox.Enqueue([]model.EmailOutbox{{ToEmail: secure.Text(singleEmail), Subject: subject, Body: text, Kind: "notice"}}); err != nil {
 				return nil, err
 			}
 			result.EmailsQueued = 1

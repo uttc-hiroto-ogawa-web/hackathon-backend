@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"hackathon-backend/model"
+	"hackathon-backend/secure"
 
 	"gorm.io/gorm"
 )
@@ -19,17 +20,17 @@ type UserNotice struct {
 
 // AdminNotice は、管理画面のお知らせ一覧の1行。
 type AdminNotice struct {
-	ID             uint      `json:"id"`
-	Title          string    `json:"title"`
-	Body           string    `json:"body"`
-	TargetType     string    `json:"target_type"`
-	TargetUserID   *uint     `json:"target_user_id,omitempty"`
-	TargetUsername string    `json:"target_username"`
-	CreatedBy      uint      `json:"created_by"`
-	CreatedByName  string    `json:"created_by_name"`
-	SendEmail      bool      `json:"send_email"`
-	CreatedAt      time.Time `json:"created_at"`
-	ReadCount      int64     `json:"read_count"`
+	ID             uint        `json:"id"`
+	Title          string      `json:"title"`
+	Body           string      `json:"body"`
+	TargetType     string      `json:"target_type"`
+	TargetUserID   *uint       `json:"target_user_id,omitempty"`
+	TargetUsername secure.Text `json:"target_username"`
+	CreatedBy      uint        `json:"created_by"`
+	CreatedByName  secure.Text `json:"created_by_name"`
+	SendEmail      bool        `json:"send_email"`
+	CreatedAt      time.Time   `json:"created_at"`
+	ReadCount      int64       `json:"read_count"`
 }
 
 type NoticeDAO interface {

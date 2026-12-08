@@ -9,12 +9,18 @@
 CREATE TABLE IF NOT EXISTS users (
     id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     firebase_uid    VARCHAR(128) NOT NULL,
-    email           VARCHAR(255) NOT NULL,
-    username        VARCHAR(10)  NOT NULL DEFAULT '',
-    name            VARCHAR(100) NOT NULL DEFAULT '',
-    furigana        VARCHAR(100) NOT NULL DEFAULT '',
-    age             INT NOT NULL DEFAULT 0,
-    address         VARCHAR(255) NOT NULL DEFAULT '',
+    -- 個人情報(email〜address)は、アプリが AES-256-GCM で暗号化した文字列("enc:v1:..." )を保存する。
+    -- 暗号文は平文より長いので VARCHAR(512)。年齢も暗号化するため、数値ではなく文字列の列。
+    -- 平文は一切保存しない。鍵(DATA_ENCRYPTION_KEY / DATA_HASH_KEY)は環境変数で渡し、このファイルには書かない。
+    email           VARCHAR(512) NOT NULL DEFAULT '',
+    username        VARCHAR(512) NOT NULL DEFAULT '',
+    name            VARCHAR(512) NOT NULL DEFAULT '',
+    furigana        VARCHAR(512) NOT NULL DEFAULT '',
+    age             VARCHAR(255) NOT NULL DEFAULT '',
+    address         VARCHAR(512) NOT NULL DEFAULT '',
+    -- 完全一致で探すための鍵つきハッシュ(HMAC-SHA256の16進)。メールアドレス・ユーザー名そのものは入っていない
+    email_hash      CHAR(64) NOT NULL DEFAULT '',
+    username_hash   CHAR(64) NOT NULL DEFAULT '',
     avatar_url      VARCHAR(512),
     created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
@@ -28,7 +34,8 @@ CREATE TABLE IF NOT EXISTS users (
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_users_firebase_uid (firebase_uid),
-    INDEX idx_users_email (email)
+    INDEX idx_users_email_hash (email_hash),
+    INDEX idx_users_username_hash (username_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 
@@ -112,6 +119,7 @@ CREATE TABLE IF NOT EXISTS purchases (
     product_id          BIGINT UNSIGNED NOT NULL,
     buyer_id            BIGINT UNSIGNED NOT NULL,
     status              VARCHAR(20) NOT NULL DEFAULT 'completed',
+    -- 配送先住所(個人情報)。暗号化した文字列を保存する
     shipping_address    VARCHAR(512),
     purchased_at        DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     created_at          DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -379,7 +387,8 @@ CREATE TABLE IF NOT EXISTS notice_reads (
 -- 送信待ちのメール(お知らせ・パスワード再設定・異常検知の通知)。送信が済んだら本文は消す
 CREATE TABLE IF NOT EXISTS email_outbox (
     id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    to_email        VARCHAR(255) NOT NULL,
+    -- 宛先メールアドレス(個人情報)。暗号化した文字列を保存する
+    to_email        VARCHAR(512) NOT NULL,
     subject         VARCHAR(255) NOT NULL,
     body            TEXT NOT NULL,
     kind            VARCHAR(20) NOT NULL,

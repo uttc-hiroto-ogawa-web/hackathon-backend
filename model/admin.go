@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"hackathon-backend/secure"
+)
 
 // 管理者の権限。
 const (
@@ -87,17 +91,17 @@ func (NoticeRead) TableName() string { return "notice_reads" }
 
 // EmailOutbox は、送信待ちのメール。送信が済んだら本文は消す(パスワード再設定のリンクなどを残さないため)。
 type EmailOutbox struct {
-	ID         uint64     `gorm:"primaryKey"`
-	ToEmail    string     `gorm:"size:255;not null"`
-	Subject    string     `gorm:"size:255;not null"`
-	Body       string     `gorm:"type:text;not null"`
-	Kind       string     `gorm:"size:20;not null"` // notice | password_reset | anomaly | admin_mfa
-	Status     string     `gorm:"size:10;not null;default:pending;index"`
-	Attempts   int        `gorm:"not null;default:0"`
-	LastError  string     `gorm:"size:255"`
-	ClaimedAt  *time.Time `json:"-"`
-	ClaimToken string     `gorm:"size:40"`
-	CreatedAt  time.Time  `gorm:"index"`
+	ID         uint64      `gorm:"primaryKey"`
+	ToEmail    secure.Text `gorm:"type:varchar(512);not null"` // 宛先メールアドレスは個人情報なので暗号化して保存
+	Subject    string      `gorm:"size:255;not null"`
+	Body       string      `gorm:"type:text;not null"`
+	Kind       string      `gorm:"size:20;not null"` // notice | password_reset | anomaly | admin_mfa
+	Status     string      `gorm:"size:10;not null;default:pending;index"`
+	Attempts   int         `gorm:"not null;default:0"`
+	LastError  string      `gorm:"size:255"`
+	ClaimedAt  *time.Time  `json:"-"`
+	ClaimToken string      `gorm:"size:40"`
+	CreatedAt  time.Time   `gorm:"index"`
 	SentAt     *time.Time
 }
 

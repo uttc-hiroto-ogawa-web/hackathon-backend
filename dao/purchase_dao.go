@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"hackathon-backend/model"
+	"hackathon-backend/secure"
 
 	"gorm.io/gorm"
 )
@@ -24,17 +25,17 @@ type PurchaseDAO interface {
 
 // SaleSummary は出品者向け「売れた商品」の1件。配送先住所は出品者本人にだけ返す。
 type SaleSummary struct {
-	PurchaseID      uint      `json:"purchase_id"`
-	ProductID       uint      `json:"product_id"`
-	ProductTitle    string    `json:"product_title"`
-	Price           int       `json:"price"`
-	ImageURL        string    `json:"image_url"`
-	BuyerID         uint      `json:"buyer_id"`
-	BuyerName       string    `json:"buyer_name"`
-	BuyerDeleted    bool      `json:"buyer_deleted"` // 購入者が退会済みか(取引の記録は残る)
-	ShippingAddress string    `json:"shipping_address"`
-	PurchasedAt     time.Time `json:"purchased_at"`
-	IsNew           bool      `json:"is_new" gorm:"-"`
+	PurchaseID      uint        `json:"purchase_id"`
+	ProductID       uint        `json:"product_id"`
+	ProductTitle    string      `json:"product_title"`
+	Price           int         `json:"price"`
+	ImageURL        string      `json:"image_url"`
+	BuyerID         uint        `json:"buyer_id"`
+	BuyerName       secure.Text `json:"buyer_name"`
+	BuyerDeleted    bool        `json:"buyer_deleted"` // 購入者が退会済みか(取引の記録は残る)
+	ShippingAddress secure.Text `json:"shipping_address"`
+	PurchasedAt     time.Time   `json:"purchased_at"`
+	IsNew           bool        `json:"is_new" gorm:"-"`
 }
 
 type purchaseDAO struct {

@@ -68,7 +68,7 @@ func (w *Worker) runOnce() {
 			return
 		}
 		for _, row := range rows {
-			if err := w.sender.Send(row.ToEmail, row.Subject, row.Body); err != nil {
+			if err := w.sender.Send(string(row.ToEmail), row.Subject, row.Body); err != nil {
 				log.Printf("[mail] send failed (id=%d kind=%s attempt=%d): %v", row.ID, row.Kind, row.Attempts+1, err)
 				_ = w.outbox.MarkFailed(row.ID, err.Error())
 			} else {
