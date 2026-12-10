@@ -12,7 +12,7 @@ require (
 	golang.org/x/oauth2 v0.36.0
 	google.golang.org/api v0.264.0
 	gorm.io/driver/mysql v1.6.0
-	gorm.io/gorm v1.31.3-0.20260914162115-b3d3bf219f02
+	gorm.io/gorm v1.31.2
 )
 
 require (
