@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	maxSearchTermRunes  = 50
-	maxExcludeKeywords  = 5
-	maxSearchPrice      = maxPrice
+	maxSearchTermRunes = 50
+	maxExcludeKeywords = 5
+	// 検索の価格上限は出品上限とは別。上限を下げる前に出品された商品(20万円超)も検索で探せるようにする
+	maxSearchPrice      = 10_000_000
 	searchDateLayout    = "2006-01-02"
 	maxSearchConditions = 5
 )

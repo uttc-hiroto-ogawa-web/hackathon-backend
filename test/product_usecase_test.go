@@ -224,12 +224,22 @@ func TestCreateProduct_EmptyTitle_ReturnsValidationError(t *testing.T) {
 func TestCreateProduct_InvalidPrice_ReturnsError(t *testing.T) {
 	uc, _ := newUsecase()
 
-	for _, price := range []int{-100, 0, 10_000_001} {
+	for _, price := range []int{-100, 0, 200_001, 10_000_000} {
 		_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
 			Title: "商品", Description: "説明", Price: price,
 		})
 		assert.Error(t, err, "price=%d", price)
 	}
+}
+
+// 価格の上限(20万円)ちょうどは出品できる
+func TestCreateProduct_MaxPrice_Succeeds(t *testing.T) {
+	uc, _ := newUsecase()
+
+	_, err := uc.CreateProduct(context.Background(), 1, usecase.CreateProductInput{
+		Title: "商品", Description: "説明", Price: 200_000, Category: "book",
+	})
+	assert.NoError(t, err)
 }
 
 func TestCreateProduct_InvalidCategory_ReturnsError(t *testing.T) {

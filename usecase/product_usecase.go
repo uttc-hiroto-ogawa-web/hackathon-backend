@@ -17,7 +17,7 @@ const (
 	MaxImageBytes      = 5 << 20 // 5MB
 	maxTitleRunes      = 100
 	maxDescriptionRune = 2000
-	maxPrice           = 10_000_000
+	maxPrice           = 200_000 // 出品価格の上限(円)。フロント(utils/validation.ts)と一致させる
 )
 
 // 許可するカテゴリ・商品状態。フロントエンドの選択肢(src/types/product.ts)と一致させる。
@@ -130,7 +130,7 @@ func validateDescription(desc string) error {
 
 func validatePrice(price int) error {
 	if price < 1 || price > maxPrice {
-		return invalid("price", "価格は1〜10,000,000円の範囲で入力してください。")
+		return invalid("price", "価格は1〜200,000円の範囲で入力してください。")
 	}
 	return nil
 }
